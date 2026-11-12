@@ -1,0 +1,13 @@
+services:
+  bigdata-ocpm-tool:
+    build: .
+    container_name: bigdata-ocpm-tool
+    ports:
+      - "8050:8050"
+    volumes:
+      - "./esempi csv:/app/data:ro"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8050
+      - DATA_DIR=/app/data
+    restart: unless-stopped
