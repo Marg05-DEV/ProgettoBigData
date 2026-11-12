@@ -5,7 +5,7 @@ services:
     ports:
       - "8050:8050"
     volumes:
-      - "./esempi csv:/app/data:ro"
+      - "./data:/app/data:ro"
     environment:
       - HOST=0.0.0.0
       - PORT=8050
