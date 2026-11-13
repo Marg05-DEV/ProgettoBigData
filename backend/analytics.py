@@ -92,6 +92,82 @@ def compute_tripartite_zones(
     mean_v, std_v = _mean_std(values)
     median_v = _quantile(s_vals, 0.5)
 
+    distinct_vals = sorted(set(values))
+    is_binary = len(distinct_vals) == 2 and set(distinct_vals).issubset({0.0, 1.0})
+
+    if is_binary:
+        low_cut = 0.5
+        high_cut = 0.5
+        left_tail_pct = 0.0
+        right_tail_pct = 0.0
+        low_idx = [i for i, v in enumerate(values) if v == 0.0]
+        mid_idx = []
+        high_idx = [i for i, v in enumerate(values) if v != 0.0]
+        pe_zone = ["low" if v == 0.0 else "high" for v in values]
+        bins = [
+            {
+                "bin_idx": 0,
+                "start": 0.0,
+                "end": 0.0,
+                "center": 0.0,
+                "count": len(low_idx),
+                "gaussian": 0.0,
+                "zone": "low",
+            },
+            {
+                "bin_idx": 1,
+                "start": 1.0,
+                "end": 1.0,
+                "center": 1.0,
+                "count": len(high_idx),
+                "gaussian": 0.0,
+                "zone": "high",
+            },
+        ]
+        return {
+            "is_binary": True,
+            "method": "binary",
+            "threshold_pct": threshold_pct,
+            "left_tail_pct": 0.0,
+            "right_tail_pct": 0.0,
+            "k_sigma": k_sigma,
+            "low_cut": 0.0,
+            "high_cut": 1.0,
+            "mean": mean_v,
+            "std": std_v,
+            "median": median_v,
+            "min": s_vals[0],
+            "max": s_vals[-1],
+            "pe_zone": pe_zone,
+            "zones": {
+                "low": {
+                    "key": "low",
+                    "label": "Valore 0 / Assente (N)",
+                    "short_label": "Valore 0 (N)",
+                    "indices": low_idx,
+                    "count": len(low_idx),
+                    "pct": round(100.0 * len(low_idx) / n, 2),
+                },
+                "mid": {
+                    "key": "mid",
+                    "label": "Non applicabile (KPI Binario)",
+                    "short_label": "N/A",
+                    "indices": mid_idx,
+                    "count": 0,
+                    "pct": 0.0,
+                },
+                "high": {
+                    "key": "high",
+                    "label": "Valore 1 / Presente (Y)",
+                    "short_label": "Valore 1 (Y)",
+                    "indices": high_idx,
+                    "count": len(high_idx),
+                    "pct": round(100.0 * len(high_idx) / n, 2),
+                },
+            },
+            "distribution_bins": bins,
+        }
+
     if method == "sigma":
         low_cut = mean_v - k_sigma * std_v
         high_cut = mean_v + k_sigma * std_v
@@ -240,7 +316,8 @@ def compute_situation_table(
 
     tc_vals = store.kpis.get("TC", {}).get("values", [0.0] * store.n_executions)
     c_vals = store.kpis.get("C", {}).get("values", [0.0] * store.n_executions)
-    selected_kpi_vals = store.kpis.get(kpi_key, store.kpis[store.primary_kpi])["values"]
+    all_kpis = store.get_kpis_for_cfg(cfg_idx)
+    selected_kpi_vals = all_kpis.get(kpi_key, all_kpis[store.primary_kpi])["values"]
     pe_zones = partition["pe_zone"]
 
     allowed_zones = set(zone_filter) if zone_filter else {"low", "mid", "high"}
@@ -390,7 +467,8 @@ def compute_behaviors_analysis(
     patterns = getattr(run, "patterns", [])
     n_behaviors = len(patterns)
 
-    kpi_info = store.kpis.get(kpi_key, store.kpis[store.primary_kpi])
+    all_kpis = store.get_kpis_for_cfg(cfg_idx)
+    kpi_info = all_kpis.get(kpi_key, all_kpis[store.primary_kpi])
     kpi_vals = kpi_info["values"]
     cost_vals = store.kpis.get("C", {}).get("values", [0.0] * store.n_executions)
 
@@ -552,7 +630,8 @@ def compute_behavior_detail(
     cfg_label = store.get_configurations()[cfg_idx]["label"]
     graphs_and_desc = behavior_to_petri_net_and_dag(pat.pattern, beh_id, cfg_label)
 
-    kpi_info = store.kpis.get(kpi_key, store.kpis[store.primary_kpi])
+    all_kpis = store.get_kpis_for_cfg(cfg_idx)
+    kpi_info = all_kpis.get(kpi_key, all_kpis[store.primary_kpi])
     kpi_vals = kpi_info["values"]
     cost_vals = store.kpis.get("C", {}).get("values", [0.0] * store.n_executions)
 

@@ -527,6 +527,36 @@ class DataStore:
             stats["error"] = str(e)
         return stats
 
+    def get_kpis_for_cfg(self, cfg_idx: int = 0) -> Dict[str, Dict[str, Any]]:
+        """
+        Returns all available KPIs for filtering/visualization, including dynamic S (number of active behaviors per PE)
+        at the selected abstraction level cfg_idx, and detects whether each KPI is binary or continuous.
+        """
+        out = dict(self.kpis)
+        runs = getattr(self.bundle, "cfg_runs", [])
+        if 0 <= cfg_idx < len(runs):
+            patterns = getattr(runs[cfg_idx], "patterns", [])
+            pe_s = [0.0] * self.n_executions
+            for p in patterns:
+                for pe_i in getattr(p, "in_exec_idx", []):
+                    if 0 <= pe_i < self.n_executions:
+                        pe_s[pe_i] += 1.0
+            out["S"] = {
+                "key": "S",
+                "internal_name": "support_pe",
+                "label": "S (N° Behaviors attivi nella PE)",
+                "short_label": "S",
+                "unit": "behaviors",
+                "description": "Numero di Behaviors attivi che caratterizzano la Process Execution",
+                "values": pe_s,
+            }
+
+        for k_meta in out.values():
+            vals = k_meta.get("values", [])
+            distinct = sorted(set(vals))
+            k_meta["is_binary"] = len(distinct) == 2 and set(distinct).issubset({0.0, 1.0})
+        return out
+
     def get_configurations(self) -> List[Dict[str, Any]]:
         configs = []
         for idx, run in enumerate(getattr(self.bundle, "cfg_runs", [])):

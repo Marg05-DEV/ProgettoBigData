@@ -11,7 +11,7 @@ COPY . .
 
 ENV HOST=0.0.0.0
 ENV PORT=8050
-ENV DATA_DIR=/app/esempi\ csv
+ENV DATA_DIR=/app/data
 
 EXPOSE 8050
 

@@ -136,17 +136,38 @@ async function loadMetadata() {
   state.cfgIdx = firstInteresting;
   selCfg.value = state.cfgIdx;
 
-  // Populate KPI selector
+  // Populate KPI selector (in topbar, inside "Filtra PE" chart card, and on Page 3 detail)
   const selKpi = document.getElementById("select-kpi");
+  const filterKpiSel = document.getElementById("filter-kpi-select");
+  const detailKpiSel = document.getElementById("select-detail-kpi");
   selKpi.innerHTML = "";
+  if (filterKpiSel) filterKpiSel.innerHTML = "";
+  if (detailKpiSel) detailKpiSel.innerHTML = "";
+
   data.kpis.forEach((k) => {
     const opt = document.createElement("option");
     opt.value = k.key;
     opt.textContent = k.label;
     selKpi.appendChild(opt);
+
+    if (filterKpiSel) {
+      const opt2 = document.createElement("option");
+      opt2.value = k.key;
+      opt2.textContent = `Filtra per ${k.short_label} — ${k.label}`;
+      filterKpiSel.appendChild(opt2);
+    }
+
+    if (detailKpiSel) {
+      const opt3 = document.createElement("option");
+      opt3.value = k.key;
+      opt3.textContent = `${k.short_label} — ${k.label}`;
+      detailKpiSel.appendChild(opt3);
+    }
   });
   state.kpiKey = data.primary_kpi || "TC";
   selKpi.value = state.kpiKey;
+  if (filterKpiSel) filterKpiSel.value = state.kpiKey;
+  if (detailKpiSel) detailKpiSel.value = state.kpiKey;
 }
 
 async function refreshAllViews() {
@@ -171,30 +192,46 @@ async function loadDistributionAndZones() {
   if (data.status !== "ok") return;
 
   const part = data.partition;
+  const kpiShort = data.kpi?.short_label || state.kpiKey;
+  const isBinary = Boolean(part.is_binary);
+
+  document.getElementById("threshold-pct-wrap")?.classList.toggle("hidden", isBinary);
+  document.getElementById("binary-kpi-notice")?.classList.toggle("hidden", !isBinary);
+  document.getElementById("pill-zone-mid")?.classList.toggle("hidden", isBinary);
+
+  const halfTail = (part.threshold_pct / 2).toFixed(1);
+  const midPct = (100 - part.threshold_pct).toFixed(1);
+  document.getElementById("tail-split-hint").textContent = `(${halfTail}% sx | ${midPct}% in media | ${halfTail}% dx)`;
+
+  document.getElementById("lbl-left-pct").textContent = isBinary ? "Valore 0" : `${halfTail}%`;
+  document.getElementById("lbl-right-pct").textContent = isBinary ? "Valore 1" : `${halfTail}%`;
+  document.getElementById("lbl-kpi-mean-title").textContent = `${kpiShort} medio`;
+
   document.getElementById("lbl-low-cut").textContent = formatKpi(part.low_cut);
   document.getElementById("lbl-mean-val").textContent = formatKpi(part.mean);
   document.getElementById("lbl-high-cut").textContent = formatKpi(part.high_cut);
 
-  const halfTail = (part.threshold_pct / 2).toFixed(1);
-  const midPct = (100 - part.threshold_pct).toFixed(1);
-  document.getElementById("tail-split-hint").textContent = `(${halfTail}% sx | ${midPct}% media | ${halfTail}% dx)`;
-
-  // Update zone pills metadata
+  // Update zone pills titles & metadata dynamically based on selected KPI
   const zLow = part.zones.low;
   const zMid = part.zones.mid;
   const zHigh = part.zones.high;
-  document.getElementById("pill-low-meta").textContent = `Zona 1 (Fast) — ${zLow.count} PE (${zLow.pct}%)`;
-  document.getElementById("pill-mid-meta").textContent = `Zona 2 (In-Control) — ${zMid.count} PE (${zMid.pct}%)`;
-  document.getElementById("pill-high-meta").textContent = `Zona 3 (Slow) — ${zHigh.count} PE (${zHigh.pct}%)`;
 
-  renderGaussianChart(part);
+  document.getElementById("pill-low-title").textContent = isBinary ? `${kpiShort} = 0 (Assente)` : `${kpiShort} sotto media`;
+  document.getElementById("pill-mid-title").textContent = `${kpiShort} in media`;
+  document.getElementById("pill-high-title").textContent = isBinary ? `${kpiShort} = 1 (Presente)` : `${kpiShort} sopra media`;
+
+  document.getElementById("pill-low-meta").textContent = `${zLow.count} PE (${zLow.pct}%)`;
+  document.getElementById("pill-mid-meta").textContent = `${zMid.count} PE (${zMid.pct}%)`;
+  document.getElementById("pill-high-meta").textContent = `${zHigh.count} PE (${zHigh.pct}%)`;
+
+  renderGaussianChart(part, kpiShort, isBinary);
 }
 
-function renderGaussianChart(part) {
+function renderGaussianChart(part, kpiShort = "TC", isBinary = false) {
   const ctx = document.getElementById("gaussian-chart").getContext("2d");
   const bins = part.distribution_bins || [];
 
-  const labels = bins.map((b) => formatKpi(b.center));
+  const labels = bins.map((b) => (isBinary ? (b.center === 0 ? "0 (No)" : "1 (Sì)") : formatKpi(b.center)));
   const barData = bins.map((b) => b.count);
   const gaussData = bins.map((b) => b.gaussian);
 
@@ -212,39 +249,88 @@ function renderGaussianChart(part) {
     return "#ca8a04";
   });
 
+  // Plugin to draw vertical dashed lines for Low Cut, Mean, and High Cut (matching Mockup p.6)
+  const verticalLinesPlugin = {
+    id: "verticalCutLines",
+    afterDraw(chart) {
+      if (isBinary || bins.length < 3) return;
+      const { ctx: c, chartArea, scales } = chart;
+      const xAxis = scales.x;
+      if (!xAxis) return;
+
+      function findBinPosition(targetVal) {
+        for (let i = 0; i < bins.length; i++) {
+          if (targetVal >= bins[i].start && targetVal <= bins[i].end) {
+            return xAxis.getPixelForValue(i);
+          }
+        }
+        return null;
+      }
+
+      const lines = [
+        { val: part.low_cut, color: "#16a34a", label: `${(part.threshold_pct / 2).toFixed(1)}%` },
+        { val: part.mean, color: "#0f172a", label: `${kpiShort} medio` },
+        { val: part.high_cut, color: "#dc2626", label: `${(part.threshold_pct / 2).toFixed(1)}%` },
+      ];
+
+      lines.forEach((ln) => {
+        const xPos = findBinPosition(ln.val);
+        if (xPos === null) return;
+        c.save();
+        c.beginPath();
+        c.setLineDash([5, 4]);
+        c.lineWidth = 1.8;
+        c.strokeStyle = ln.color;
+        c.moveTo(xPos, chartArea.top);
+        c.lineTo(xPos, chartArea.bottom);
+        c.stroke();
+
+        c.fillStyle = ln.color;
+        c.font = "bold 10px Inter, sans-serif";
+        c.textAlign = "center";
+        c.fillText(ln.label, xPos, chartArea.top + 10);
+        c.restore();
+      });
+    },
+  };
+
   if (state.gaussianChart) {
     state.gaussianChart.destroy();
   }
+
+  const datasets = [];
+  if (!isBinary) {
+    datasets.push({
+      type: "line",
+      label: `Curva di Densità (${kpiShort})`,
+      data: gaussData,
+      borderColor: "#1e293b",
+      borderWidth: 2.2,
+      pointRadius: 0,
+      tension: 0.4,
+      fill: false,
+      order: 1,
+    });
+  }
+  datasets.push({
+    type: "bar",
+    label: "Process Executions (PE)",
+    data: barData,
+    backgroundColor: barColors,
+    borderColor: barBorders,
+    borderWidth: 1,
+    barPercentage: isBinary ? 0.45 : 1.0,
+    categoryPercentage: isBinary ? 0.6 : 0.96,
+    order: 2,
+  });
 
   state.gaussianChart = new Chart(ctx, {
     type: "bar",
     data: {
       labels,
-      datasets: [
-        {
-          type: "line",
-          label: "Curva Gaussiana Stimata",
-          data: gaussData,
-          borderColor: "#1e293b",
-          borderWidth: 2.2,
-          pointRadius: 0,
-          tension: 0.4,
-          fill: false,
-          order: 1,
-        },
-        {
-          type: "bar",
-          label: "Process Executions (PE)",
-          data: barData,
-          backgroundColor: barColors,
-          borderColor: barBorders,
-          borderWidth: 1,
-          barPercentage: 1.0,
-          categoryPercentage: 0.96,
-          order: 2,
-        },
-      ],
+      datasets,
     },
+    plugins: [verticalLinesPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -335,7 +421,7 @@ async function loadSituationTable() {
       const bIdx = Number(th.dataset.bidx);
       state.selectedBehaviorIdx = bIdx;
       loadBehaviorDetail(bIdx);
-      document.getElementById("single-behavior-panel").scrollIntoView({ behavior: "smooth" });
+      switchToPage("page-3");
     });
   });
 
@@ -402,13 +488,28 @@ function renderActiveZoneBadges(zones) {
     mid: "TC in media (Mainstream)",
     high: "TC sopra media (Slow)",
   };
-  container.innerHTML = zones
-    .map(
-      (z) => `<span class="zone-badge ${z}">
-        <span class="zone-tag-dot dot-${z}"></span>${labels[z] || z}
-      </span>`
-    )
+  container.innerHTML = ["low", "mid", "high"]
+    .map((z) => {
+      const isActive = zones.includes(z);
+      const opacityStyle = isActive ? "opacity:1;cursor:pointer;" : "opacity:0.38;cursor:pointer;filter:grayscale(40%);";
+      return `<button type="button" class="zone-badge ${z}" data-zone="${z}" style="${opacityStyle}" title="Clicca per attivare/disattivare la fascia ${labels[z]}">
+        <span class="zone-tag-dot dot-${z}"></span>${labels[z]} ${isActive ? "✓" : ""}
+      </button>`;
+    })
     .join("");
+
+  container.querySelectorAll(".zone-badge").forEach((btn) => {
+    btn.addEventListener("click", () => toggleZoneSelection(btn.dataset.zone));
+  });
+
+  // Also update left sidebar active zones summary
+  const sideZones = document.getElementById("sidebar-zones-summary");
+  if (sideZones) {
+    const shortLabels = { low: "Sotto media", mid: "In media", high: "Sopra media" };
+    sideZones.innerHTML = zones
+      .map((z) => `<span class="band-val ${z}">${shortLabels[z]}</span>`)
+      .join("");
+  }
 }
 
 function renderBehaviorsSummaryStrip(data) {
@@ -525,7 +626,18 @@ function renderBehaviorsRows(data) {
 
   tbody.innerHTML = rowsHtml.join("");
 
-  // Row click handler (loads single behavior inspection)
+  // Populate quick-jump behavior dropdown on Page 3
+  const jumpSel = document.getElementById("select-jump-behavior");
+  if (jumpSel) {
+    jumpSel.innerHTML = list
+      .map(
+        (b) =>
+          `<option value="${b.behavior_idx}" ${b.behavior_idx === state.selectedBehaviorIdx ? "selected" : ""}>${b.id} — ${b.short_flow} (S=${b.global.S})</option>`
+      )
+      .join("");
+  }
+
+  // Row click handler (loads single behavior inspection and opens Page 3)
   tbody.querySelectorAll("tr").forEach((tr) => {
     tr.addEventListener("click", (e) => {
       if (e.target.classList.contains("beh-compare-chk") || e.target.closest(".chk-cell")) {
@@ -536,9 +648,7 @@ function renderBehaviorsRows(data) {
       tbody.querySelectorAll("tr").forEach((r) => r.classList.remove("selected-row"));
       tr.classList.add("selected-row");
       loadBehaviorDetail(bIdx);
-      if (e.target.classList.contains("btn-inspect-beh")) {
-        document.getElementById("single-behavior-panel").scrollIntoView({ behavior: "smooth" });
-      }
+      switchToPage("page-3");
     });
   });
 
@@ -563,7 +673,7 @@ function updateCompareButtonState() {
 }
 
 // ============================================================================
-// PHASE 3.1: SINGLE BEHAVIOR INSPECTION (Mockup p.4: 4 KPIs + Scatter + Pie + Petri Net)
+// PHASE 3.1: SINGLE BEHAVIOR INSPECTION (Clean & Focused Layout as in Mockup p.4)
 // ============================================================================
 async function loadBehaviorDetail(behaviorIdx) {
   const params = buildFilterQueryParams();
@@ -573,14 +683,45 @@ async function loadBehaviorDetail(behaviorIdx) {
   if (data.status !== "ok") return;
 
   state.lastDetailData = data;
+  const kpiShort = data.kpi?.key || state.kpiKey;
 
-  document.getElementById("detail-title").textContent = `${data.id} (${data.name}) — ${data.description.short_name}`;
-  document.getElementById("detail-subtitle").textContent = `Classificazione: ${data.classification} | Livello Astrazione γ: ${data.description.abstraction_level}`;
-  document.getElementById("det-lbl-id").textContent = data.id;
+  const titleEl = document.getElementById("detail-title");
+  if (titleEl) titleEl.textContent = `${data.id} (${data.name}) — ${data.description.short_name}`;
+  const badgeIdEl = document.getElementById("det-badge-id");
+  if (badgeIdEl) badgeIdEl.textContent = data.id;
+  const oldLblIdEl = document.getElementById("det-lbl-id");
+  if (oldLblIdEl) oldLblIdEl.textContent = data.id;
+  const subEl = document.getElementById("detail-subtitle");
+  if (subEl) subEl.textContent = `${data.description.short_name} (${data.classification})`;
+
+  document.querySelectorAll(".det-b-ref").forEach((el) => {
+    el.textContent = data.id;
+  });
+
+  // Dynamic KPI labels in the 4 boxes so they reflect whichever KPI is selected (TC, C, S, N_EV...)
+  const lblMeanKpi = document.getElementById("det-lbl-mean-kpi");
+  if (lblMeanKpi) lblMeanKpi.textContent = `Mean ${kpiShort}`;
+  const lblWithoutKpi = document.getElementById("det-lbl-without-kpi");
+  if (lblWithoutKpi) lblWithoutKpi.textContent = `${kpiShort} w/out ${data.id}`;
+  const lblDiffKpi = document.getElementById("det-lbl-diff-kpi");
+  if (lblDiffKpi) lblDiffKpi.innerHTML = `${kpiShort}<sub>comp</sub> - ${kpiShort}`;
+  const scatterTitle = document.getElementById("det-scatter-title");
+  if (scatterTitle) scatterTitle.textContent = `PE per ${kpiShort} (Con vs Senza ${data.id})`;
+  const ringTitle = document.getElementById("det-ring-title");
+  if (ringTitle) ringTitle.textContent = `Fasce PE (${kpiShort})`;
+
+  const sideBehInfo = document.getElementById("sidebar-selected-beh-info");
+  if (sideBehInfo) {
+    sideBehInfo.innerHTML = `Behavior ispezionato: <strong>${data.id}</strong> (${data.description.short_name})`;
+  }
+  const jumpSel = document.getElementById("select-jump-behavior");
+  if (jumpSel) {
+    jumpSel.value = String(behaviorIdx);
+  }
 
   const gs = data.global_stats;
   document.getElementById("det-kpi-support").textContent = `${gs.S} PE`;
-  document.getElementById("det-kpi-support-pct").textContent = `${gs.support_pct}% del log totale`;
+  document.getElementById("det-kpi-support-pct").textContent = `${gs.support_pct}% del totale`;
   document.getElementById("det-kpi-tc").textContent = formatKpi(gs.TC);
   document.getElementById("det-kpi-tc-comp").textContent = formatKpi(gs.TC_comp);
 
@@ -589,9 +730,9 @@ async function loadBehaviorDetail(behaviorIdx) {
   impEl.className = "mini-kpi-val " + (gs.improvement > 0 ? "pos-imp" : gs.improvement < 0 ? "neg-imp" : "");
   document.getElementById("det-kpi-imp-tag").textContent =
     gs.improvement > 0
-      ? "⚡ Velocizza il processo (TC < TC_comp)"
+      ? `⚡ Riduce ${kpiShort}`
       : gs.improvement < 0
-      ? "🐢 Rallenta il processo (Collo di bottiglia)"
+      ? `🔺 Aumenta ${kpiShort}`
       : "Impatto neutro";
 
   renderDetailScatterChart(data);
@@ -613,14 +754,14 @@ function renderDetailScatterChart(data) {
         {
           label: `Con ${data.id}`,
           data: data.scatter.with_behavior,
-          backgroundColor: "rgba(37, 99, 235, 0.75)",
-          pointRadius: 3.5,
+          backgroundColor: "rgba(37, 99, 235, 0.8)",
+          pointRadius: 3,
         },
         {
           label: `Senza ${data.id}`,
           data: data.scatter.without_behavior,
-          backgroundColor: "rgba(148, 163, 184, 0.45)",
-          pointRadius: 2.5,
+          backgroundColor: "rgba(148, 163, 184, 0.35)",
+          pointRadius: 2,
         },
       ],
     },
@@ -628,24 +769,23 @@ function renderDetailScatterChart(data) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { position: "top", labels: { boxWidth: 10, font: { size: 10 } } },
+        legend: { position: "top", labels: { boxWidth: 8, font: { size: 10 }, padding: 6 } },
         tooltip: {
           callbacks: {
             label: (ctxItem) => {
               const raw = ctxItem.raw;
-              return `${raw.pe_id}: ${formatKpi(raw.y)} (Costo: ${formatKpi(raw.cost, "C")})`;
+              return `${raw.pe_id}: ${formatKpi(raw.y)}`;
             },
           },
         },
       },
       scales: {
         x: {
-          title: { display: true, text: "Indice Process Execution (PE)", font: { size: 10 } },
-          ticks: { font: { size: 9 } },
+          display: false,
         },
         y: {
-          title: { display: true, text: data.kpi.key, font: { size: 10 } },
           ticks: {
+            maxTicksLimit: 5,
             font: { size: 9 },
             callback: (v) => formatKpi(v),
           },
@@ -662,34 +802,163 @@ function renderDetailPieChart(data) {
   }
 
   const pz = data.pie_zones;
+  const kpiShort = data.kpi?.key || state.kpiKey;
+
+  // Compact hollow circle (Donut with thin colored border, empty inside)
   state.pieChart = new Chart(ctx, {
-    type: "pie",
+    type: "doughnut",
     data: {
       labels: [
-        `TC sotto media (${pz.low.pct}% — ${pz.low.count} PE)`,
-        `TC in media (${pz.mid.pct}% — ${pz.mid.count} PE)`,
-        `TC sopra media (${pz.high.pct}% — ${pz.high.count} PE)`,
+        `Sotto media (${pz.low.pct}%)`,
+        `In media (${pz.mid.pct}%)`,
+        `Sopra media (${pz.high.pct}%)`,
       ],
       datasets: [
         {
           data: [pz.low.count, pz.mid.count, pz.high.count],
           backgroundColor: ["#22c55e", "#eab308", "#ef4444"],
-          borderColor: ["#16a34a", "#ca8a04", "#dc2626"],
-          borderWidth: 1.5,
+          borderColor: "#ffffff",
+          borderWidth: 2,
+          hoverOffset: 3,
         },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      cutout: "76%", // Empty center with thin colored ring border
       plugins: {
-        legend: {
-          position: "right",
-          labels: { boxWidth: 12, font: { size: 10.5 } },
-        },
+        legend: { display: false },
+        tooltip: { enabled: true },
       },
     },
   });
+
+  // Render clean compact percentages next to the hollow ring
+  const legEl = document.getElementById("det-ring-legend");
+  if (legEl) {
+    legEl.innerHTML = `
+      <div><span class="zone-tag-dot dot-low"></span>Sotto media: <strong>${pz.low.pct}%</strong> <small>(${pz.low.count})</small></div>
+      <div><span class="zone-tag-dot dot-mid"></span>In media: <strong>${pz.mid.pct}%</strong> <small>(${pz.mid.count})</small></div>
+      <div><span class="zone-tag-dot dot-high"></span>Sopra media: <strong>${pz.high.pct}%</strong> <small>(${pz.high.count})</small></div>
+    `;
+  }
+}
+
+function openChartZoomModal(mode) {
+  if (!state.lastDetailData) return;
+  const data = state.lastDetailData;
+  const kpiShort = data.kpi?.key || state.kpiKey;
+  const pz = data.pie_zones;
+
+  const modal = document.getElementById("chart-zoom-modal");
+  const titleEl = document.getElementById("zoom-modal-title");
+  const detailsEl = document.getElementById("zoom-modal-details");
+  const chartBoxEl = document.getElementById("zoom-chart-box");
+  const sheetEl = document.getElementById("detail-parametric-sheet");
+
+  if (state.zoomModalChart) {
+    state.zoomModalChart.destroy();
+    state.zoomModalChart = null;
+  }
+
+  modal.classList.remove("hidden");
+
+  if (mode === "sheet") {
+    titleEl.textContent = `Scheda Descrittiva — ${data.id} (${data.description.short_name})`;
+    chartBoxEl?.classList.add("hidden");
+    detailsEl?.classList.add("hidden");
+    sheetEl?.classList.remove("hidden");
+    return;
+  }
+
+  // Otherwise show chart box and hide textual sheet
+  chartBoxEl?.classList.remove("hidden");
+  detailsEl?.classList.remove("hidden");
+  sheetEl?.classList.add("hidden");
+
+  const ctx = document.getElementById("zoom-modal-canvas").getContext("2d");
+
+  if (mode === "ring") {
+    titleEl.textContent = `Ripartizione PE di ${data.id} per fasce di ${kpiShort}`;
+    state.zoomModalChart = new Chart(ctx, {
+      type: "doughnut",
+      data: {
+        labels: [
+          `${kpiShort} sotto media (${pz.low.pct}% — ${pz.low.count} PE)`,
+          `${kpiShort} in media (${pz.mid.pct}% — ${pz.mid.count} PE)`,
+          `${kpiShort} sopra media (${pz.high.pct}% — ${pz.high.count} PE)`,
+        ],
+        datasets: [
+          {
+            data: [pz.low.count, pz.mid.count, pz.high.count],
+            backgroundColor: ["#22c55e", "#eab308", "#ef4444"],
+            borderColor: "#ffffff",
+            borderWidth: 3,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "72%",
+        plugins: {
+          legend: { position: "bottom", labels: { font: { size: 13 }, padding: 16 } },
+        },
+      },
+    });
+    detailsEl.innerHTML = `
+      <div style="display:flex;justify-content:space-around;text-align:center;padding-top:8px;">
+        <span class="band-val low">Sotto media: ${pz.low.count} PE (${pz.low.pct}%)</span>
+        <span class="band-val mid">In media: ${pz.mid.count} PE (${pz.mid.pct}%)</span>
+        <span class="band-val high">Sopra media: ${pz.high.count} PE (${pz.high.pct}%)</span>
+      </div>
+    `;
+  } else {
+    titleEl.textContent = `Distribuzione PE per ${kpiShort} — Con ${data.id} vs Senza ${data.id}`;
+    state.zoomModalChart = new Chart(ctx, {
+      type: "scatter",
+      data: {
+        datasets: [
+          {
+            label: `Con ${data.id} (Media: ${formatKpi(data.global_stats.TC)})`,
+            data: data.scatter.with_behavior,
+            backgroundColor: "rgba(37, 99, 235, 0.85)",
+            pointRadius: 5,
+          },
+          {
+            label: `Senza ${data.id} (Media: ${formatKpi(data.global_stats.TC_comp)})`,
+            data: data.scatter.without_behavior,
+            backgroundColor: "rgba(148, 163, 184, 0.5)",
+            pointRadius: 4,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: "top", labels: { font: { size: 12 } } },
+          tooltip: {
+            callbacks: {
+              label: (ctxItem) => {
+                const raw = ctxItem.raw;
+                return `${raw.pe_id}: ${formatKpi(raw.y)} (Costo: ${formatKpi(raw.cost, "C")})`;
+              },
+            },
+          },
+        },
+        scales: {
+          x: { title: { display: true, text: "Indice Process Execution (PE)" } },
+          y: {
+            title: { display: true, text: data.kpi.label },
+            ticks: { callback: (v) => formatKpi(v) },
+          },
+        },
+      },
+    });
+    detailsEl.innerHTML = "";
+  }
 }
 
 function buildCytoscapeStylesheet(mode, highlightShared = [], highlightExclusive = []) {
@@ -704,9 +973,9 @@ function buildCytoscapeStylesheet(mode, highlightShared = [], highlightExclusive
         "text-valign": "center",
         "text-halign": "center",
         "font-size": "11px",
-        "font-weight": "700",
+        "font-weight": "bold",
         "text-wrap": "wrap",
-        "text-max-width": "140px",
+        "text-max-width": "130px",
         color: "#0f172a",
       },
     },
@@ -715,9 +984,9 @@ function buildCytoscapeStylesheet(mode, highlightShared = [], highlightExclusive
       selector: 'node[node_type = "transition"], node[node_type = "activity"]',
       style: {
         shape: "round-rectangle",
-        width: "label",
-        height: "label",
-        padding: "10px",
+        width: (ele) => Math.max(88, Math.min(180, String(ele.data("label") || "").length * 6.8 + 22)),
+        height: (ele) => (String(ele.data("label") || "").length > 22 ? 46 : 34),
+        padding: "8px",
         "background-color": (ele) => {
           const act = ele.data("activity") || ele.data("label");
           if (exclSet.has(act)) return "#fef3c7";
@@ -757,7 +1026,7 @@ function buildCytoscapeStylesheet(mode, highlightShared = [], highlightExclusive
         "arrow-scale": 0.9,
         label: "data(label)",
         "font-size": "9.5px",
-        "font-weight": "700",
+        "font-weight": "bold",
         color: "#334155",
         "text-background-color": "#ffffff",
         "text-background-opacity": 0.85,
@@ -783,7 +1052,6 @@ function renderCytoscapeInstance(container, graphData, mode, sharedActs = [], ex
       rankSep: 55,
       padding: 24,
     },
-    wheelSensitivity: 0.25,
   });
   return cy;
 }
@@ -958,32 +1226,125 @@ function syncZonePillsUI() {
   });
 }
 
-function bindUIEvents() {
-  // Phase navigation tabs (switch between integrated view and focused views)
-  document.querySelectorAll(".phase-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      document.querySelectorAll(".phase-tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
-      const view = tab.dataset.view;
-      const s1 = document.getElementById("section-phase1");
-      const s2 = document.getElementById("section-phase2");
-      const s3 = document.getElementById("section-phase3");
+function switchToPage(pageId) {
+  const s1 = document.getElementById("section-phase1");
+  const s2 = document.getElementById("section-phase2");
+  const s3 = document.getElementById("section-phase3");
 
-      if (view === "view-integrated") {
-        s1.classList.remove("hidden");
-        s2.classList.remove("hidden");
-        s3.classList.remove("hidden");
-      } else if (view === "view-behaviors-only") {
-        s1.classList.add("hidden");
-        s2.classList.remove("hidden");
-        s3.classList.remove("hidden");
-      } else if (view === "view-diagnostics") {
-        s1.classList.add("hidden");
-        s2.classList.add("hidden");
-        s3.classList.remove("hidden");
-        if (state.detailCy) state.detailCy.resize();
+  s1.classList.toggle("hidden", pageId !== "page-1");
+  s2.classList.toggle("hidden", pageId !== "page-2");
+  s3.classList.toggle("hidden", pageId !== "page-3");
+
+  // Sync left dropdown
+  const navSelect = document.getElementById("nav-page-select");
+  if (navSelect && navSelect.value !== pageId) {
+    navSelect.value = pageId;
+  }
+
+  // Sync left accordion buttons
+  document.querySelectorAll(".sidebar-nav-item").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.page === pageId);
+  });
+
+  // Resize charts / Cytoscape canvases when their page becomes visible
+  setTimeout(() => {
+    if (pageId === "page-1" && state.gaussianChart) {
+      state.gaussianChart.resize();
+    } else if (pageId === "page-3") {
+      if (state.lastDetailData) {
+        renderDetailScatterChart(state.lastDetailData);
+        renderDetailPieChart(state.lastDetailData);
+        renderDetailGraph(state.lastDetailData);
+      } else {
+        loadBehaviorDetail(state.selectedBehaviorIdx);
       }
+      state.compareCyList.forEach((cy) => {
+        cy.resize();
+        cy.fit(undefined, 24);
+      });
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, 50);
+}
+
+function bindUIEvents() {
+  // Left Sidebar toggle button (hamburger)
+  const btnToggleSidebar = document.getElementById("btn-toggle-sidebar");
+  if (btnToggleSidebar) {
+    btnToggleSidebar.addEventListener("click", () => {
+      document.getElementById("left-sidebar").classList.toggle("collapsed");
+      setTimeout(() => {
+        if (state.gaussianChart) state.gaussianChart.resize();
+        if (state.detailCy) {
+          state.detailCy.resize();
+          state.detailCy.fit(undefined, 24);
+        }
+      }, 240);
     });
+  }
+
+  // Left Sidebar dropdown (<select>)
+  const navPageSelect = document.getElementById("nav-page-select");
+  if (navPageSelect) {
+    navPageSelect.addEventListener("change", (e) => {
+      switchToPage(e.target.value);
+    });
+  }
+
+  // Left Sidebar collapsible accordion header
+  const btnAccordion = document.getElementById("btn-accordion-pages");
+  if (btnAccordion) {
+    btnAccordion.addEventListener("click", () => {
+      btnAccordion.classList.toggle("open");
+      document.getElementById("accordion-pages-list").classList.toggle("hidden");
+    });
+  }
+
+  // Left Sidebar page items
+  document.querySelectorAll(".sidebar-nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      switchToPage(btn.dataset.page);
+    });
+  });
+
+  // Quick navigation buttons between pages
+  document.getElementById("btn-goto-page2")?.addEventListener("click", () => switchToPage("page-2"));
+  document.getElementById("btn-back-page1")?.addEventListener("click", () => switchToPage("page-1"));
+  document.getElementById("btn-goto-page3")?.addEventListener("click", () => switchToPage("page-3"));
+  document.getElementById("btn-back-page2")?.addEventListener("click", () => switchToPage("page-2"));
+
+  // Behavior selector dropdown on Page 3
+  document.getElementById("select-jump-behavior")?.addEventListener("change", (e) => {
+    const bIdx = Number(e.target.value);
+    state.selectedBehaviorIdx = bIdx;
+    loadBehaviorDetail(bIdx);
+  });
+
+  // KPI selector dropdown on Page 3
+  document.getElementById("select-detail-kpi")?.addEventListener("change", (e) => {
+    state.kpiKey = e.target.value;
+    const topKpiSel = document.getElementById("select-kpi");
+    const filterKpiSel = document.getElementById("filter-kpi-select");
+    if (topKpiSel) topKpiSel.value = state.kpiKey;
+    if (filterKpiSel) filterKpiSel.value = state.kpiKey;
+    refreshAllViews();
+  });
+
+  // Open textual parametric sheet inside the popup modal on Page 3
+  document.getElementById("btn-toggle-sheet")?.addEventListener("click", () => {
+    openChartZoomModal("sheet");
+  });
+
+  // Click-to-zoom on Ring and Scatter cards in Page 3
+  document.getElementById("card-zoom-ring")?.addEventListener("click", () => openChartZoomModal("ring"));
+  document.getElementById("card-zoom-scatter")?.addEventListener("click", () => openChartZoomModal("scatter"));
+  document.getElementById("btn-close-zoom-modal")?.addEventListener("click", () => {
+    document.getElementById("chart-zoom-modal")?.classList.add("hidden");
+  });
+  document.getElementById("chart-zoom-modal")?.addEventListener("click", (e) => {
+    if (e.target.id === "chart-zoom-modal") {
+      document.getElementById("chart-zoom-modal")?.classList.add("hidden");
+    }
   });
 
   // Global topbar selectors
@@ -998,6 +1359,10 @@ function bindUIEvents() {
 
   document.getElementById("select-kpi").addEventListener("change", (e) => {
     state.kpiKey = e.target.value;
+    const filterKpiSel = document.getElementById("filter-kpi-select");
+    const detailKpiSel = document.getElementById("select-detail-kpi");
+    if (filterKpiSel) filterKpiSel.value = state.kpiKey;
+    if (detailKpiSel) detailKpiSel.value = state.kpiKey;
     refreshAllViews();
   });
 
@@ -1006,17 +1371,22 @@ function bindUIEvents() {
     refreshAllViews();
   });
 
-  // Filter controls
-  document.getElementById("filter-method").addEventListener("change", (e) => {
-    state.filterMethod = e.target.value;
-    document.getElementById("threshold-pct-wrap").classList.toggle("hidden", state.filterMethod !== "quantile");
-    document.getElementById("threshold-sigma-wrap").classList.toggle("hidden", state.filterMethod !== "sigma");
-    refreshAllViews();
-  });
+  // Filter controls inside "Filtra PE" chart card (Mockup p.6: "Filtra per ..." + "Inserisci soglia ...")
+  const filterKpiSelect = document.getElementById("filter-kpi-select");
+  if (filterKpiSelect) {
+    filterKpiSelect.addEventListener("change", (e) => {
+      state.kpiKey = e.target.value;
+      const topKpiSel = document.getElementById("select-kpi");
+      const detailKpiSel = document.getElementById("select-detail-kpi");
+      if (topKpiSel) topKpiSel.value = state.kpiKey;
+      if (detailKpiSel) detailKpiSel.value = state.kpiKey;
+      state.peOffset = 0;
+      refreshAllViews();
+    });
+  }
 
   document.getElementById("btn-apply-threshold").addEventListener("click", () => {
     state.thresholdPct = Number(document.getElementById("input-threshold-pct").value) || 5.0;
-    state.kSigma = Number(document.getElementById("input-k-sigma").value) || 1.5;
     state.peOffset = 0;
     refreshAllViews();
   });
@@ -1071,10 +1441,6 @@ function bindUIEvents() {
     loadSituationTable();
   });
 
-  document.getElementById("btn-focus-filter").addEventListener("click", () => {
-    document.getElementById("gaussian-chart").scrollIntoView({ behavior: "smooth" });
-  });
-
   // Behaviors Table controls
   document.getElementById("beh-sort-by").addEventListener("change", (e) => {
     state.behSortBy = e.target.value;
@@ -1104,6 +1470,7 @@ function bindUIEvents() {
   });
 
   document.getElementById("btn-compare-selected").addEventListener("click", () => {
+    switchToPage("page-3");
     runBehaviorComparison();
   });
 

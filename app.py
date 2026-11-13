@@ -22,6 +22,17 @@ DEFAULT_DATA_DIR = Path(os.environ.get("DATA_DIR", str(BASE_DIR / "data")))
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 app.config["MAX_CONTENT_LENGTH"] = 250 * 1024 * 1024  # 250 MB upload support
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+
+
+@app.after_request
+def add_no_cache_headers(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
 
 _STORE: Optional[DataStore] = None
 
@@ -34,8 +45,10 @@ def get_store() -> DataStore:
 
 
 def _parse_partition_params(store: DataStore):
+    cfg_idx = int(request.args.get("cfg_idx", 0))
+    all_kpis = store.get_kpis_for_cfg(cfg_idx)
     kpi_key = request.args.get("kpi", store.primary_kpi)
-    if kpi_key not in store.kpis:
+    if kpi_key not in all_kpis:
         kpi_key = store.primary_kpi
     method = request.args.get("method", "quantile")
     try:
@@ -51,7 +64,7 @@ def _parse_partition_params(store: DataStore):
     c_low = float(custom_low) if custom_low not in (None, "") else None
     c_high = float(custom_high) if custom_high not in (None, "") else None
 
-    values = store.kpis[kpi_key]["values"]
+    values = all_kpis[kpi_key]["values"]
     partition = compute_tripartite_zones(
         values=values,
         method=method,
@@ -60,7 +73,7 @@ def _parse_partition_params(store: DataStore):
         custom_low=c_low,
         custom_high=c_high,
     )
-    return kpi_key, partition
+    return kpi_key, partition, all_kpis
 
 
 @app.route("/")
@@ -72,6 +85,7 @@ def index():
 def api_meta():
     store = get_store()
     configs = store.get_configurations()
+    all_kpis = store.get_kpis_for_cfg(0)
     kpis = [
         {
             "key": k["key"],
@@ -79,8 +93,9 @@ def api_meta():
             "short_label": k["short_label"],
             "unit": k["unit"],
             "description": k["description"],
+            "is_binary": k.get("is_binary", False),
         }
-        for k in store.kpis.values()
+        for k in all_kpis.values()
     ]
     return jsonify({
         "status": "ok",
@@ -104,8 +119,8 @@ def api_meta():
 @app.route("/api/phase1/distribution", methods=["GET"])
 def api_distribution():
     store = get_store()
-    kpi_key, partition = _parse_partition_params(store)
-    kpi_meta = store.kpis[kpi_key]
+    kpi_key, partition, all_kpis = _parse_partition_params(store)
+    kpi_meta = all_kpis[kpi_key]
     return jsonify({
         "status": "ok",
         "kpi": {
@@ -113,8 +128,10 @@ def api_distribution():
             "label": kpi_meta["label"],
             "short_label": kpi_meta["short_label"],
             "unit": kpi_meta["unit"],
+            "is_binary": kpi_meta.get("is_binary", False),
         },
         "partition": {
+            "is_binary": partition.get("is_binary", False),
             "method": partition["method"],
             "threshold_pct": partition["threshold_pct"],
             "left_tail_pct": partition["left_tail_pct"],
@@ -146,7 +163,7 @@ def api_distribution():
 def api_situation_table():
     store = get_store()
     cfg_idx = int(request.args.get("cfg_idx", 0))
-    kpi_key, partition = _parse_partition_params(store)
+    kpi_key, partition, _ = _parse_partition_params(store)
 
     zones_param = request.args.get("zones", "low,mid,high")
     zone_filter = [z.strip() for z in zones_param.split(",") if z.strip()]
@@ -177,7 +194,7 @@ def api_situation_table():
 def api_behaviors():
     store = get_store()
     cfg_idx = int(request.args.get("cfg_idx", 0))
-    kpi_key, partition = _parse_partition_params(store)
+    kpi_key, partition, _ = _parse_partition_params(store)
 
     zones_param = request.args.get("zones", "low,mid,high")
     active_zones = [z.strip() for z in zones_param.split(",") if z.strip()]
@@ -201,7 +218,7 @@ def api_behaviors():
 @app.route("/api/phase3/behavior/<int:cfg_idx>/<int:behavior_idx>", methods=["GET"])
 def api_behavior_detail(cfg_idx: int, behavior_idx: int):
     store = get_store()
-    kpi_key, partition = _parse_partition_params(store)
+    kpi_key, partition, _ = _parse_partition_params(store)
     detail = compute_behavior_detail(
         store=store,
         cfg_idx=cfg_idx,
@@ -216,7 +233,7 @@ def api_behavior_detail(cfg_idx: int, behavior_idx: int):
 def api_compare():
     store = get_store()
     cfg_idx = int(request.args.get("cfg_idx", 0))
-    kpi_key, partition = _parse_partition_params(store)
+    kpi_key, partition, _ = _parse_partition_params(store)
     ids_param = request.args.get("ids", "0,1")
     indices: List[int] = []
     for part in ids_param.split(","):
