@@ -60,3 +60,9 @@ py app.py
 ```
 
 Poi apri il browser su: **http://127.0.0.1:8050**
+
+---
+## Possibili Aggiunte
+- Utilizzare per i KPI (es. TC_comp) la stessa "nomenclatura" usata nel tool loro e, credo, riportati anche sul paper (es. $$\overline{TC}$$). Per spiegare si può aggiungere la descrizione del KPI passando sopra alla cella con il titolo del KPI (hover) facendola uscire come una nuvoletta.
+- Rendere la barra laterale per filtrare chiudibile e apribile (come succede per quella laterale a sinistra) così da dare un focus maggiore sulla parte centrale (tabelle, grafi)
+- Aggiungere la percentuale di supporto come KPI dei behaviors. Infatti è utile vedere quei behaviors che in percentuale occorrono, per esempio, nelle PE più veloci. Facendo un esempio: un behavior potrebbe avere un supporto in valore assoluto di 100 per la fascia sotto media ma anche un supporto di 1900 per la fascia media perché è un behavior che compare in tutte le PE. Allora è più interessante sapere di un behavior che su un supporto totale di 50, 30 è nella fascia sotto media
