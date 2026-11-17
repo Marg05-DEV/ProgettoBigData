@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OCPM Big Data Analytics — Behavior &amp; PE Explorer</title>
-  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
   <!-- Chart.js for Gaussian Distribution, Scatter & Pie Charts -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Object-Centric Petri Nets & Behavior Sub-graphs -->
@@ -56,13 +56,14 @@
     <!-- LEFT SIDEBAR WITH SINGLE DROPDOWN NAVIGATION -->
     <aside class="left-sidebar" id="left-sidebar">
 
-      <!-- Menu a Tendina Unico per spostarsi tra le 3 Pagine -->
+      <!-- Menu a Tendina Unico per spostarsi tra le 4 Pagine -->
       <div class="sidebar-dropdown-box">
         <label for="nav-page-select" class="sidebar-label">🧭 Seleziona Pagina:</label>
         <select id="nav-page-select" class="sidebar-select">
           <option value="page-1">1. Situation Table &amp; Filtro PE</option>
           <option value="page-2">2. Profilazione Behaviors</option>
-          <option value="page-3">3. Rete di Petri &amp; Confronto</option>
+          <option value="page-3">3. Rete di Petri &amp; Ispezione</option>
+          <option value="page-4">4. Confronto Behaviors</option>
         </select>
       </div>
 
@@ -378,25 +379,58 @@
 
           </div>
         </div>
+      </section>
 
-        <!-- SUB-VIEW 3.2: SIDE-BY-SIDE COMPARISON OF BEHAVIORS (Mockup p.5 "Confronta Behaviors") -->
-        <div class="panel-card compare-card hidden" id="compare-behaviors-panel">
+      <!-- =====================================================================
+           PAGINA 4: FASE 4 (CONFRONTO BEHAVIORS SIDE-BY-SIDE)
+           ===================================================================== -->
+      <section id="section-phase4" class="phase-section hidden">
+        <div class="page-banner">
+          <div>
+            <h2 class="page-heading">⚖️ Confronto Behaviors Side-by-Side</h2>
+            <p class="card-subtitle" style="margin: 0; color: #64748b;">
+              Confronto strutturale delle Reti di Petri e dei relativi KPI tra i comportamenti selezionati
+            </p>
+          </div>
+          <div class="banner-actions">
+            <button class="btn btn-outline btn-sm" id="btn-nav-to-page2">➔ Vai a Tabella Behaviors</button>
+            <button class="btn btn-sm" id="btn-clear-selection" title="Deseleziona tutti i behaviors">✕ Svuota Selezione</button>
+          </div>
+        </div>
+
+        <!-- STATO VUOTO / WARNING: Nessun Behavior selezionato (o meno di 2) -->
+        <div class="empty-state-box" id="compare-empty-state">
+          <div class="empty-state-icon">⚠️</div>
+          <div class="empty-state-badge">Attenzione / Nessuna Selezione</div>
+          <h3 class="empty-state-title">Nessun Behavior selezionato per il confronto</h3>
+          <p class="empty-state-desc">
+            Non hai ancora selezionato i comportamenti da confrontare. Per avviare l'analisi comparativa e visualizzare le reti di Petri affiancate è necessario selezionare <strong>almeno 2 behaviors</strong> tramite le caselle di spunta nella tabella.
+          </p>
+          <button class="btn btn-primary btn-md" id="btn-empty-goto-page2" style="font-weight: 700; padding: 10px 22px; cursor: pointer;">
+            ➔ Vai a Profilazione Behaviors per Selezionarli
+          </button>
+        </div>
+
+        <!-- CONTENITORE CONFRONTO ATTIVO: Mostrato quando ci sono 2+ behaviors -->
+        <div class="panel-card compare-card hidden" id="compare-content-container">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Confronta Behaviors Side-by-Side</h2>
+              <h2 class="card-title">Analisi Comparativa Reti &amp; KPI</h2>
               <p class="card-subtitle">
-                Confronto diretto tra le Reti di Petri selezionate (in verde le attività condivise, in giallo quelle esclusive)
+                In verde le attività condivise, in giallo quelle esclusive di ciascun Behavior
               </p>
             </div>
             <div class="header-actions">
-              <button class="btn btn-sm" id="btn-close-compare">✕ Chiudi Confronto</button>
+              <div class="btn-group" role="group">
+                <button class="btn btn-sm active" id="btn-compare-mode-ocpn">Rete di Petri (OCPN)</button>
+                <button class="btn btn-sm" id="btn-compare-mode-dag">Grafo Diretto (DAG)</button>
+              </div>
             </div>
           </div>
 
           <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
           <div class="compare-grid" id="compare-grid"></div>
         </div>
-
       </section>
 
       <!-- ZOOM MODAL FOR RING / SCATTER CHARTS & TEXTUAL DETAILS -->
@@ -451,6 +485,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

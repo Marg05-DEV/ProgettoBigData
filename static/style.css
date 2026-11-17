@@ -1348,6 +1348,63 @@ body {
   font-weight: 600;
 }
 
+/* ==========================================================================
+   PAGE 4: EMPTY STATE & COMPARISON VIEW
+   ========================================================================== */
+.empty-state-box {
+  background: #ffffff;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 56px 36px;
+  text-align: center;
+  max-width: 680px;
+  margin: 36px auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.empty-state-icon {
+  font-size: 52px;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.empty-state-badge {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  font-weight: 700;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.empty-state-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin-top: 2px;
+}
+
+.empty-state-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 480px;
+  margin-bottom: 8px;
+}
+
+.btn-md {
+  font-size: 14px;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s ease;
+}
+
 .hidden {
   display: none !important;
 }

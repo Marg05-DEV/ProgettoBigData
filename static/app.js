@@ -177,7 +177,8 @@ async function refreshAllViews() {
     loadBehaviorsTable(),
   ]);
   await loadBehaviorDetail(state.selectedBehaviorIdx);
-  if (!document.getElementById("compare-behaviors-panel").classList.contains("hidden") && state.checkedBehaviorIndices.size >= 2) {
+  const navSelect = document.getElementById("nav-page-select");
+  if (navSelect && navSelect.value === "page-4" && state.checkedBehaviorIndices.size >= 2) {
     await runBehaviorComparison();
   }
 }
@@ -668,8 +669,16 @@ function renderBehaviorsRows(data) {
 
 function updateCompareButtonState() {
   const count = state.checkedBehaviorIndices.size;
-  document.getElementById("compare-count").textContent = count;
-  document.getElementById("btn-compare-selected").disabled = count < 2;
+  const countEl = document.getElementById("compare-count");
+  if (countEl) countEl.textContent = count;
+  const btnComp = document.getElementById("btn-compare-selected");
+  if (btnComp) btnComp.disabled = count < 2;
+
+  // Se ci troviamo nella pagina 4, aggiorna in tempo reale lo stato
+  const navSelect = document.getElementById("nav-page-select");
+  if (navSelect && navSelect.value === "page-4") {
+    updateComparePageView();
+  }
 }
 
 // ============================================================================
@@ -1119,11 +1128,29 @@ function renderParametricSheet(data) {
 }
 
 // ============================================================================
-// PHASE 3.2: SIDE-BY-SIDE BEHAVIOR COMPARISON (Mockup p.5 "Confronta Behaviors")
+// PHASE 4: SIDE-BY-SIDE BEHAVIOR COMPARISON (Pagina 4 Dedicata)
 // ============================================================================
+function updateComparePageView() {
+  const emptyBox = document.getElementById("compare-empty-state");
+  const contentBox = document.getElementById("compare-content-container");
+  const count = state.checkedBehaviorIndices.size;
+
+  if (count < 2) {
+    if (emptyBox) emptyBox.classList.remove("hidden");
+    if (contentBox) contentBox.classList.add("hidden");
+  } else {
+    if (emptyBox) emptyBox.classList.add("hidden");
+    if (contentBox) contentBox.classList.remove("hidden");
+    runBehaviorComparison();
+  }
+}
+
 async function runBehaviorComparison() {
   const ids = Array.from(state.checkedBehaviorIndices);
-  if (ids.length < 2) return;
+  if (ids.length < 2) {
+    updateComparePageView();
+    return;
+  }
 
   const params = buildFilterQueryParams();
   params.set("ids", ids.join(","));
@@ -1132,26 +1159,32 @@ async function runBehaviorComparison() {
   const data = await res.json();
   if (data.status !== "ok") return;
 
-  const panel = document.getElementById("compare-behaviors-panel");
-  panel.classList.remove("hidden");
+  const panel = document.getElementById("compare-content-container");
+  if (panel) panel.classList.remove("hidden");
+  const emptyBox = document.getElementById("compare-empty-state");
+  if (emptyBox) emptyBox.classList.add("hidden");
 
   const ov = data.overlap;
-  document.getElementById("compare-overlap-banner").innerHTML = `
-    <div>
-      <strong>Analisi Sovrapposizione Strutturale &amp; Esecuzioni:</strong>
-      Attività condivise (in verde): <strong>${ov.shared_activities.join(", ") || "Nessuna"}</strong>
-    </div>
-    <div>
-      Co-occorrenza nelle stesse PE: <strong>${ov.pe_co_occurrence_count} PE</strong>
-      (Indice di Jaccard: <strong>${ov.pe_jaccard_pct}%</strong> su ${ov.pe_union_count} PE totali coinvolte)
-    </div>
-  `;
+  const banner = document.getElementById("compare-overlap-banner");
+  if (banner) {
+    banner.innerHTML = `
+      <div>
+        <strong>Analisi Sovrapposizione Strutturale &amp; Esecuzioni:</strong>
+        Attività condivise (in verde): <strong>${ov.shared_activities.join(", ") || "Nessuna"}</strong>
+      </div>
+      <div>
+        Co-occorrenza nelle stesse PE: <strong>${ov.pe_co_occurrence_count} PE</strong>
+        (Indice di Jaccard: <strong>${ov.pe_jaccard_pct}%</strong> su ${ov.pe_union_count} PE totali coinvolte)
+      </div>
+    `;
+  }
 
   // Destroy previous compare cytoscape instances
   state.compareCyList.forEach((cy) => cy.destroy());
   state.compareCyList = [];
 
   const grid = document.getElementById("compare-grid");
+  if (!grid) return;
   grid.innerHTML = data.items
     .map(
       (item, idx) => `
@@ -1161,7 +1194,7 @@ async function runBehaviorComparison() {
             <span class="beh-id-badge">${item.id}</span>
             <strong style="margin-left:6px;">${item.description.short_name}</strong>
           </div>
-          <span class="muted-text">S = ${item.global_stats.S} (${item.global_stats.support_pct}%) | TC = ${formatKpi(item.global_stats.TC)}</span>
+          <span class="muted-text">S = ${item.global_stats.S} (${item.global_stats.support_pct}%) | ${state.kpiKey} = ${formatKpi(item.global_stats.TC)}</span>
         </div>
         <div class="compare-cy-box" id="compare-cy-${idx}"></div>
         <div class="compare-item-meta">
@@ -1171,7 +1204,7 @@ async function runBehaviorComparison() {
             <span class="band-val mid">In media: ${item.pie_zones.mid.pct}% (${item.pie_zones.mid.count})</span>
             <span class="band-val high">Sopra media: ${item.pie_zones.high.pct}% (${item.pie_zones.high.count})</span>
           </div>
-          <div><strong>Impatto (TC<sub>comp</sub> - TC):</strong>
+          <div><strong>Impatto (${state.kpiKey}<sub>comp</sub> - ${state.kpiKey}):</strong>
             <span class="${item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"}">${formatKpi(item.global_stats.improvement)}</span>
           </div>
         </div>
@@ -1182,6 +1215,7 @@ async function runBehaviorComparison() {
 
   data.items.forEach((item, idx) => {
     const box = document.getElementById(`compare-cy-${idx}`);
+    if (!box) return;
     const graphData = state.detailGraphMode === "ocpn" ? item.ocpn : item.dag;
     const cy = renderCytoscapeInstance(
       box,
@@ -1193,7 +1227,12 @@ async function runBehaviorComparison() {
     state.compareCyList.push(cy);
   });
 
-  panel.scrollIntoView({ behavior: "smooth" });
+  setTimeout(() => {
+    state.compareCyList.forEach((cy) => {
+      cy.resize();
+      cy.fit(undefined, 24);
+    });
+  }, 80);
 }
 
 // ============================================================================
@@ -1230,10 +1269,12 @@ function switchToPage(pageId) {
   const s1 = document.getElementById("section-phase1");
   const s2 = document.getElementById("section-phase2");
   const s3 = document.getElementById("section-phase3");
+  const s4 = document.getElementById("section-phase4");
 
-  s1.classList.toggle("hidden", pageId !== "page-1");
-  s2.classList.toggle("hidden", pageId !== "page-2");
-  s3.classList.toggle("hidden", pageId !== "page-3");
+  if (s1) s1.classList.toggle("hidden", pageId !== "page-1");
+  if (s2) s2.classList.toggle("hidden", pageId !== "page-2");
+  if (s3) s3.classList.toggle("hidden", pageId !== "page-3");
+  if (s4) s4.classList.toggle("hidden", pageId !== "page-4");
 
   // Sync left dropdown
   const navSelect = document.getElementById("nav-page-select");
@@ -1258,6 +1299,8 @@ function switchToPage(pageId) {
       } else {
         loadBehaviorDetail(state.selectedBehaviorIdx);
       }
+    } else if (pageId === "page-4") {
+      updateComparePageView();
       state.compareCyList.forEach((cy) => {
         cy.resize();
         cy.fit(undefined, 24);
@@ -1470,33 +1513,63 @@ function bindUIEvents() {
   });
 
   document.getElementById("btn-compare-selected").addEventListener("click", () => {
-    switchToPage("page-3");
+    switchToPage("page-4");
+  });
+
+  // Page 4 navigation and control events
+  document.getElementById("btn-empty-goto-page2")?.addEventListener("click", () => {
+    switchToPage("page-2");
+  });
+
+  document.getElementById("btn-nav-to-page2")?.addEventListener("click", () => {
+    switchToPage("page-2");
+  });
+
+  document.getElementById("btn-clear-selection")?.addEventListener("click", () => {
+    state.checkedBehaviorIndices.clear();
+    document.querySelectorAll(".beh-compare-chk").forEach((chk) => (chk.checked = false));
+    const allChk = document.getElementById("chk-select-all-beh");
+    if (allChk) allChk.checked = false;
+    updateCompareButtonState();
+    updateComparePageView();
+  });
+
+  // Detail Graph mode toggle on Page 3 (OCPN vs DAG)
+  document.getElementById("btn-mode-ocpn")?.addEventListener("click", () => {
+    state.detailGraphMode = "ocpn";
+    document.getElementById("btn-mode-ocpn")?.classList.add("active");
+    document.getElementById("btn-mode-dag")?.classList.remove("active");
+    document.getElementById("btn-compare-mode-ocpn")?.classList.add("active");
+    document.getElementById("btn-compare-mode-dag")?.classList.remove("active");
+    if (state.lastDetailData) renderDetailGraph(state.lastDetailData);
+  });
+
+  document.getElementById("btn-mode-dag")?.addEventListener("click", () => {
+    state.detailGraphMode = "dag";
+    document.getElementById("btn-mode-dag")?.classList.add("active");
+    document.getElementById("btn-mode-ocpn")?.classList.remove("active");
+    document.getElementById("btn-compare-mode-dag")?.classList.add("active");
+    document.getElementById("btn-compare-mode-ocpn")?.classList.remove("active");
+    if (state.lastDetailData) renderDetailGraph(state.lastDetailData);
+  });
+
+  // Compare Graph mode toggle on Page 4 (OCPN vs DAG)
+  document.getElementById("btn-compare-mode-ocpn")?.addEventListener("click", () => {
+    state.detailGraphMode = "ocpn";
+    document.getElementById("btn-compare-mode-ocpn")?.classList.add("active");
+    document.getElementById("btn-compare-mode-dag")?.classList.remove("active");
+    document.getElementById("btn-mode-ocpn")?.classList.add("active");
+    document.getElementById("btn-mode-dag")?.classList.remove("active");
     runBehaviorComparison();
   });
 
-  document.getElementById("btn-close-compare").addEventListener("click", () => {
-    document.getElementById("compare-behaviors-panel").classList.add("hidden");
-  });
-
-  // Detail Graph mode toggle (OCPN vs DAG)
-  document.getElementById("btn-mode-ocpn").addEventListener("click", () => {
-    state.detailGraphMode = "ocpn";
-    document.getElementById("btn-mode-ocpn").classList.add("active");
-    document.getElementById("btn-mode-dag").classList.remove("active");
-    if (state.lastDetailData) renderDetailGraph(state.lastDetailData);
-    if (!document.getElementById("compare-behaviors-panel").classList.contains("hidden")) {
-      runBehaviorComparison();
-    }
-  });
-
-  document.getElementById("btn-mode-dag").addEventListener("click", () => {
+  document.getElementById("btn-compare-mode-dag")?.addEventListener("click", () => {
     state.detailGraphMode = "dag";
-    document.getElementById("btn-mode-dag").classList.add("active");
-    document.getElementById("btn-mode-ocpn").classList.remove("active");
-    if (state.lastDetailData) renderDetailGraph(state.lastDetailData);
-    if (!document.getElementById("compare-behaviors-panel").classList.contains("hidden")) {
-      runBehaviorComparison();
-    }
+    document.getElementById("btn-compare-mode-dag")?.classList.add("active");
+    document.getElementById("btn-compare-mode-ocpn")?.classList.remove("active");
+    document.getElementById("btn-mode-dag")?.classList.add("active");
+    document.getElementById("btn-mode-ocpn")?.classList.remove("active");
+    runBehaviorComparison();
   });
 
   document.getElementById("btn-fit-graph").addEventListener("click", () => {
