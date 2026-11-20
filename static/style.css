@@ -853,53 +853,236 @@ body {
   flex-wrap: wrap;
 }
 
-/* 5 KPI SUMMARY BOXES (Mockup p.6-7) */
-.kpi-summary-strip {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 12px;
-  padding: 14px 18px;
+/* PHASE 2 EXECUTIVE VISUAL DASHBOARD (Zone Cards + Charts + Visual Bars Table) */
+.p2-executive-dashboard {
+  padding: 16px 18px;
   background: #f8fafc;
   border-bottom: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
-@media (max-width: 1200px) {
-  .kpi-summary-strip {
-    grid-template-columns: repeat(3, 1fr);
-  }
+.p2-zone-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
 }
 
-.summary-box {
+.p2-zone-card {
   background: #ffffff;
-  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
-  text-align: center;
+  border: 1.5px solid var(--border-strong);
+  padding: 12px 15px;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  position: relative;
+  overflow: hidden;
+}
+
+.p2-zone-card.low { border-top: 4px solid var(--zone-low-solid); }
+.p2-zone-card.mid { border-top: 4px solid var(--zone-mid-solid); }
+.p2-zone-card.high { border-top: 4px solid var(--zone-high-solid); }
+
+.p2-zcard-top {
+  display: flex;
   justify-content: space-between;
-  gap: 4px;
+  align-items: center;
 }
 
-.summary-box-title {
-  font-size: 11.5px;
+.p2-zcard-title {
+  font-weight: 800;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.p2-zcard-badge {
+  font-size: 11px;
   font-weight: 700;
-  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: 99px;
 }
 
-.summary-box-main {
-  font-size: 16px;
+.p2-zcard-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  background: #f8fafc;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+}
+
+.p2-zmetric-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.p2-zmetric-lbl {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.p2-zmetric-val {
+  font-size: 14px;
   font-weight: 800;
   color: var(--text-main);
 }
 
-.summary-box-bands {
+.p2-zcard-bars {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
   gap: 6px;
-  flex-wrap: wrap;
+}
+
+.p2-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.p2-bar-label-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.p2-progress-track {
+  width: 100%;
+  height: 7px;
+  background: #e2e8f0;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.p2-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+}
+
+.p2-progress-fill.low { background: var(--zone-low-solid); }
+.p2-progress-fill.mid { background: var(--zone-mid-solid); }
+.p2-progress-fill.high { background: var(--zone-high-solid); }
+
+/* P2 CHARTS GRID */
+.p2-charts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 1150px) {
+  .p2-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.p2-chart-card {
+  padding: 12px 16px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.p2-chart-header {
+  margin-bottom: 8px;
+}
+
+.p2-chart-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.p2-chart-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
   margin-top: 2px;
+}
+
+.p2-chart-canvas-wrap {
+  height: 250px;
+  position: relative;
+}
+
+.p2-table-section-header {
+  padding: 10px 18px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Visual stacked bars & diverging impact bars inside the table */
+.table-support-visual {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 170px;
+}
+
+.table-support-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.stacked-bar-mini {
+  display: flex;
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+
+.stacked-seg-low { background: var(--zone-low-solid); }
+.stacked-seg-mid { background: var(--zone-mid-solid); }
+.stacked-seg-high { background: var(--zone-high-solid); }
+
+.impact-bar-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 175px;
+}
+
+.impact-bar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+.impact-track {
+  width: 100%;
+  height: 7px;
+  background: #f1f5f9;
+  border-radius: 99px;
+  overflow: hidden;
+  display: flex;
+}
+
+.impact-fill-fast {
+  background: #16a34a;
+  height: 100%;
+  border-radius: 99px;
+}
+
+.impact-fill-slow {
+  background: #dc2626;
+  height: 100%;
+  border-radius: 99px;
 }
 
 /* Color-coded sub-pills inside table & summary boxes (Mockup p.7: 10 | 50 | 30) */

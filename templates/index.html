@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OCPM Big Data Analytics — Behavior &amp; PE Explorer</title>
-  <link rel="stylesheet" href="/static/style.css?v=5" />
+  <link rel="stylesheet" href="/static/style.css?v=7" />
   <!-- Chart.js for Gaussian Distribution, Scatter & Pie Charts -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Object-Centric Petri Nets & Behavior Sub-graphs -->
@@ -250,10 +250,55 @@
             </div>
           </div>
 
-          <!-- SYNTHETIC KPI SUMMARY CARDS (Mockup p.6 & p.7: 5 boxes + Per-Zone summary) -->
-          <div class="kpi-summary-strip" id="behaviors-kpi-strip"></div>
+          <!-- EXECUTIVE VISUAL DASHBOARD (Charts + Visual Zone Cards instead of numeric wall) -->
+          <div class="p2-executive-dashboard">
 
-          <!-- BEHAVIORS TABLE -->
+            <!-- Row 1: 3 Visual Zone Cohort Cards (Green / Yellow / Red) with progress bars -->
+            <div class="p2-zone-cards-grid" id="p2-zone-cards-grid"></div>
+
+            <!-- Row 2: Two Interactive Executive Charts -->
+            <div class="p2-charts-grid">
+              <!-- Chart A: Diverging Impact Bar Chart (Bottlenecks vs Accelerators) -->
+              <div class="panel-card p2-chart-card">
+                <div class="p2-chart-header">
+                  <div>
+                    <h3 class="p2-chart-title" id="p2-impact-chart-title">🚨 Top Colli di Bottiglia vs ⚡ Acceleratori (Impatto sul KPI)</h3>
+                    <p class="p2-chart-sub">Differenza media (KPI<sub>comp</sub> &minus; KPI): in <strong>rosso</strong> i behaviors che rallentano, in <strong>verde</strong> quelli che velocizzano (clicca su una barra per aprire la Rete di Petri)</p>
+                  </div>
+                </div>
+                <div class="p2-chart-canvas-wrap">
+                  <canvas id="p2-impact-chart"></canvas>
+                </div>
+              </div>
+
+              <!-- Chart B: Stacked Zone Distribution across Top Behaviors -->
+              <div class="panel-card p2-chart-card">
+                <div class="p2-chart-header">
+                  <div>
+                    <h3 class="p2-chart-title">📊 Distribuzione Supporto (S) dei Top Behaviors nelle Fasce</h3>
+                    <p class="p2-chart-sub">Volume di Process Execution per ciascun Behavior ripartito tra Sotto media (verde), In media (giallo) e Sopra media (rosso)</p>
+                  </div>
+                </div>
+                <div class="p2-chart-canvas-wrap">
+                  <canvas id="p2-support-chart"></canvas>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- BEHAVIORS TABLE (Clean Visual Bars by default + optional toggle for multi-number detail) -->
+          <div class="p2-table-section-header">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <h3 style="font-size:14px;font-weight:800;">Elenco Completo Behaviors</h3>
+              <span class="muted-text" id="p2-table-count-label"></span>
+            </div>
+            <div class="btn-group" role="group">
+              <button class="btn btn-xs active" id="btn-p2-mode-visual">📊 Vista Visuale (Barre)</button>
+              <button class="btn btn-xs" id="btn-p2-mode-numeric">🔢 Vista Numerica per Fascia</button>
+            </div>
+          </div>
+
           <div class="behaviors-table-wrapper">
             <table class="data-table behaviors-table" id="behaviors-table">
               <thead>
@@ -261,14 +306,14 @@
                   <th style="width: 44px; text-align: center;">
                     <input type="checkbox" id="chk-select-all-beh" title="Seleziona/Deseleziona i primi 2" />
                   </th>
-                  <th style="width: 75px;">Id</th>
-                  <th>Name &amp; Flusso Sintetico Attività</th>
-                  <th>Oggetti Coinvolti</th>
-                  <th class="metric-col">S <small>(Supporto)</small></th>
-                  <th class="metric-col">TC <small>(Medio con B)</small></th>
-                  <th class="metric-col">TC<sub>comp</sub> <small>(Medio senza B)</small></th>
-                  <th class="metric-col">TC<sub>comp</sub> - TC <small>(Miglioramento)</small></th>
-                  <th style="width: 120px; text-align: center;">Ispezione</th>
+                  <th style="width: 70px;">Id</th>
+                  <th>Flusso Sintetico Attività</th>
+                  <th>Oggetti</th>
+                  <th style="min-width: 190px;">Supporto (S) &amp; Ripartizione Fasce</th>
+                  <th class="metric-col" id="th-p2-kpi-mean">Media con B</th>
+                  <th class="metric-col" id="th-p2-kpi-comp">Media senza B</th>
+                  <th style="min-width: 200px;" id="th-p2-kpi-imp">Impatto (Rallenta vs Velocizza)</th>
+                  <th style="width: 110px; text-align: center;">Rete</th>
                 </tr>
               </thead>
               <tbody id="behaviors-tbody"></tbody>

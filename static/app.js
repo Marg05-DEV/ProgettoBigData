@@ -31,6 +31,7 @@ const state = {
   behSortDir: "desc",
   behSortZone: "selected",
   behaviorsData: null,
+  p2TableMode: "visual", // 'visual' (bars) | 'numeric' (pills per zone)
 
   // Detail & Comparison state
   selectedBehaviorIdx: 0,
@@ -40,6 +41,8 @@ const state = {
 
   // Chart & Cytoscape instances
   gaussianChart: null,
+  p2ImpactChart: null,
+  p2SupportChart: null,
   scatterChart: null,
   pieChart: null,
   detailCy: null,
@@ -462,7 +465,7 @@ async function loadSituationTable() {
 }
 
 // ============================================================================
-// PHASE 2: BEHAVIORS PROFILING & MULTI-BAND COMPARATIVE TABLE (Mockup p.6-7)
+// PHASE 2: BEHAVIORS PROFILING & EXECUTIVE VISUAL DASHBOARD (Charts + Visual Bars)
 // ============================================================================
 async function loadBehaviorsTable() {
   const params = buildFilterQueryParams();
@@ -478,16 +481,17 @@ async function loadBehaviorsTable() {
 
   state.behaviorsData = data;
   renderActiveZoneBadges(data.active_zones);
-  renderBehaviorsSummaryStrip(data);
+  renderP2ExecutiveDashboard(data);
   renderBehaviorsRows(data);
 }
 
 function renderActiveZoneBadges(zones) {
   const container = document.getElementById("behaviors-active-badges");
+  const kpiShort = state.kpiKey || "TC";
   const labels = {
-    low: "TC sotto media (Fast)",
-    mid: "TC in media (Mainstream)",
-    high: "TC sopra media (Slow)",
+    low: `${kpiShort} sotto media (Fast)`,
+    mid: `${kpiShort} in media (Mainstream)`,
+    high: `${kpiShort} sopra media (Slow)`,
   };
   container.innerHTML = ["low", "mid", "high"]
     .map((z) => {
@@ -513,56 +517,271 @@ function renderActiveZoneBadges(zones) {
   }
 }
 
-function renderBehaviorsSummaryStrip(data) {
-  const strip = document.getElementById("behaviors-kpi-strip");
-  const zones = data.active_zones;
-  const zSummaries = data.summaries.zones;
-  const selSum = data.summaries.selected;
+function renderP2ExecutiveDashboard(data) {
+  const zones = data.active_zones || ["low", "mid", "high"];
+  const zSummaries = data.summaries?.zones || {};
+  const globalSum = data.summaries?.global || { n_pe: 1, pe_kpi_mean: 1, behavioral_density: 1 };
+  const kpiShort = data.kpi?.short_label || state.kpiKey || "TC";
 
-  function renderBandPills(formatter) {
-    if (zones.length <= 1) {
-      const zKey = zones[0] || "mid";
-      return `<div class="summary-box-main">${formatter(zSummaries[zKey])}</div>`;
-    }
-    const pills = zones
-      .map((z) => `<span class="band-val ${z}" title="Fascia ${z}">${formatter(zSummaries[z])}</span>`)
+  // 1. Render Visual Zone Cards with Progress Bars
+  const cardsGrid = document.getElementById("p2-zone-cards-grid");
+  if (cardsGrid) {
+    const zoneMeta = {
+      low: { title: `${kpiShort} Sotto Media (Fast)`, icon: "🟢", badgeCls: "low" },
+      mid: { title: `${kpiShort} In Media (Mainstream)`, icon: "🟡", badgeCls: "mid" },
+      high: { title: `${kpiShort} Sopra Media (Slow)`, icon: "🔴", badgeCls: "high" },
+    };
+
+    const maxKpiMean = Math.max(
+      1,
+      ...["low", "mid", "high"].map((zk) => zSummaries[zk]?.pe_kpi_mean || 0)
+    );
+    const maxDensity = Math.max(
+      1,
+      ...["low", "mid", "high"].map((zk) => zSummaries[zk]?.behavioral_density || 0)
+    );
+
+    cardsGrid.innerHTML = zones
+      .map((zk) => {
+        const s = zSummaries[zk];
+        if (!s) return "";
+        const zm = zoneMeta[zk];
+        const pePct = globalSum.n_pe > 0 ? ((100 * s.n_pe) / globalSum.n_pe).toFixed(1) : "0.0";
+        const activePct = s.n_behaviors_total > 0 ? Math.round((100 * s.n_behaviors_active) / s.n_behaviors_total) : 0;
+        const kpiBarPct = Math.min(100, Math.max(6, Math.round((100 * s.pe_kpi_mean) / maxKpiMean)));
+        const densBarPct = Math.min(100, Math.max(6, Math.round((100 * s.behavioral_density) / maxDensity)));
+
+        return `
+          <div class="p2-zone-card ${zk}">
+            <div class="p2-zcard-top">
+              <div class="p2-zcard-title">${zm.icon} ${zm.title}</div>
+              <span class="band-val ${zk} p2-zcard-badge">${s.n_pe} PE (${pePct}%)</span>
+            </div>
+
+            <div class="p2-zcard-metrics">
+              <div class="p2-zmetric-item">
+                <span class="p2-zmetric-lbl">${kpiShort} Medio PE</span>
+                <span class="p2-zmetric-val">${formatKpi(s.pe_kpi_mean)}</span>
+              </div>
+              <div class="p2-zmetric-item">
+                <span class="p2-zmetric-lbl">Costo Medio</span>
+                <span class="p2-zmetric-val">${formatKpi(s.pe_cost_mean, "C")}</span>
+              </div>
+              <div class="p2-zmetric-item">
+                <span class="p2-zmetric-lbl">Behaviors Attivi</span>
+                <span class="p2-zmetric-val">${s.active_label}</span>
+              </div>
+            </div>
+
+            <div class="p2-zcard-bars">
+              <div class="p2-bar-row">
+                <div class="p2-bar-label-line">
+                  <span>Livello ${kpiShort} rispetto al picco</span>
+                  <strong>${formatKpi(s.pe_kpi_mean)}</strong>
+                </div>
+                <div class="p2-progress-track">
+                  <div class="p2-progress-fill ${zk}" style="width: ${kpiBarPct}%;"></div>
+                </div>
+              </div>
+
+              <div class="p2-bar-row">
+                <div class="p2-bar-label-line">
+                  <span>Complessità (Densità Behaviors / PE)</span>
+                  <strong>${s.behavioral_density} B/PE (${activePct}% attivi)</strong>
+                </div>
+                <div class="p2-progress-track">
+                  <div class="p2-progress-fill ${zk}" style="width: ${densBarPct}%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      })
       .join("");
-    return `<div class="summary-box-bands">${pills}</div>`;
   }
 
-  // The 5 boxes from Mockup p.6 & p.7 + Behavioral Density (Phase 1.2)
-  strip.innerHTML = `
-    <div class="summary-box">
-      <div class="summary-box-title">Behaviors con S &gt; 0</div>
-      ${renderBandPills((s) => s.active_label)}
-      <small class="muted-text">Totale combinato: ${selSum.active_label}</small>
-    </div>
-    <div class="summary-box">
-      <div class="summary-box-title">Supporto medio</div>
-      ${renderBandPills((s) => s.support_mean)}
-      <small class="muted-text">PE nella fascia: ${zones.map((z) => zSummaries[z].n_pe).join(" | ")}</small>
-    </div>
-    <div class="summary-box">
-      <div class="summary-box-title">TC medio</div>
-      ${renderBandPills((s) => formatKpi(s.tc_mean_behaviors))}
-      <small class="muted-text">Media sui behaviors attivi</small>
-    </div>
-    <div class="summary-box">
-      <div class="summary-box-title">TC<sub>comp</sub> medio</div>
-      ${renderBandPills((s) => formatKpi(s.tc_comp_mean_behaviors))}
-      <small class="muted-text">Media complemento</small>
-    </div>
-    <div class="summary-box">
-      <div class="summary-box-title">TC<sub>comp</sub> - TC medio</div>
-      ${renderBandPills((s) => formatKpi(s.improvement_mean_behaviors))}
-      <small class="muted-text">Impatto medio velocità</small>
-    </div>
-    <div class="summary-box">
-      <div class="summary-box-title">Densità Comportamentale</div>
-      ${renderBandPills((s) => `${s.behavioral_density} B/PE`)}
-      <small class="muted-text">Costo medio: ${formatKpi(selSum.pe_cost_mean, "C")}</small>
-    </div>
-  `;
+  // 2. Render Executive Chart A: Diverging Impact Chart (Bottlenecks vs Accelerators)
+  renderP2ImpactChart(data);
+
+  // 3. Render Executive Chart B: Stacked Zone Support Chart
+  renderP2SupportChart(data);
+}
+
+function renderP2ImpactChart(data) {
+  const canvas = document.getElementById("p2-impact-chart");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (state.p2ImpactChart) {
+    state.p2ImpactChart.destroy();
+  }
+
+  const kpiShort = data.kpi?.short_label || state.kpiKey || "TC";
+  const titleEl = document.getElementById("p2-impact-chart-title");
+  if (titleEl) {
+    titleEl.textContent = `🚨 Top Colli di Bottiglia vs ⚡ Acceleratori (Impatto su ${kpiShort})`;
+  }
+
+  const behs = (data.behaviors || []).filter((b) => b.selected.S > 0);
+  // Sort by improvement ascending (most negative = biggest bottlenecks first, most positive = fastest accelerators last)
+  const sortedByImp = [...behs].sort((a, b) => a.selected.improvement - b.selected.improvement);
+
+  let selectedForChart = [];
+  if (sortedByImp.length <= 10) {
+    selectedForChart = sortedByImp;
+  } else {
+    const worst5 = sortedByImp.slice(0, 5);
+    const best5 = sortedByImp.slice(-5);
+    selectedForChart = [...worst5, ...best5];
+  }
+
+  const labels = selectedForChart.map((b) => `${b.id}: ${b.short_flow.slice(0, 28)}`);
+  const values = selectedForChart.map((b) => b.selected.improvement);
+  const bgColors = values.map((v) => (v < 0 ? "rgba(239, 68, 68, 0.82)" : "rgba(34, 197, 94, 0.82)"));
+  const borderColors = values.map((v) => (v < 0 ? "#dc2626" : "#16a34a"));
+
+  state.p2ImpactChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: `Impatto (${kpiShort}_comp - ${kpiShort})`,
+          data: values,
+          backgroundColor: bgColors,
+          borderColor: borderColors,
+          borderWidth: 1.5,
+          borderRadius: 4,
+        },
+      ],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      onClick: (_evt, elements) => {
+        if (!elements || !elements.length) return;
+        const idx = elements[0].index;
+        const targetBeh = selectedForChart[idx];
+        if (targetBeh) {
+          state.selectedBehaviorIdx = targetBeh.behavior_idx;
+          loadBehaviorDetail(targetBeh.behavior_idx);
+          switchToPage("page-3");
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const b = selectedForChart[items[0].dataIndex];
+              return `${b.id} — ${b.short_flow}`;
+            },
+            label: (item) => {
+              const b = selectedForChart[item.dataIndex];
+              const imp = b.selected.improvement;
+              const tag = imp < 0 ? "🐢 Rallenta / Aumenta di" : "⚡ Velocizza / Riduce di";
+              return `${tag}: ${formatKpi(Math.abs(imp))} (Con ${b.id}: ${formatKpi(b.selected.TC)} | Senza: ${formatKpi(b.selected.TC_comp)})`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { color: "#e2e8f0" },
+          ticks: {
+            font: { size: 10 },
+            callback: (v) => formatKpi(v),
+          },
+        },
+        y: {
+          ticks: { font: { size: 10.5, weight: "bold" } },
+          grid: { display: false },
+        },
+      },
+    },
+  });
+}
+
+function renderP2SupportChart(data) {
+  const canvas = document.getElementById("p2-support-chart");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (state.p2SupportChart) {
+    state.p2SupportChart.destroy();
+  }
+
+  const zones = data.active_zones || ["low", "mid", "high"];
+  const topBehs = (data.behaviors || []).slice(0, 12);
+
+  const labels = topBehs.map((b) => b.id);
+  const datasets = [];
+
+  if (zones.includes("low")) {
+    datasets.push({
+      label: "Sotto media (Fast)",
+      data: topBehs.map((b) => b.zones.low.S),
+      backgroundColor: "rgba(34, 197, 94, 0.85)",
+      borderColor: "#16a34a",
+      borderWidth: 1,
+    });
+  }
+  if (zones.includes("mid")) {
+    datasets.push({
+      label: "In media (Mainstream)",
+      data: topBehs.map((b) => b.zones.mid.S),
+      backgroundColor: "rgba(234, 179, 8, 0.85)",
+      borderColor: "#ca8a04",
+      borderWidth: 1,
+    });
+  }
+  if (zones.includes("high")) {
+    datasets.push({
+      label: "Sopra media (Slow)",
+      data: topBehs.map((b) => b.zones.high.S),
+      backgroundColor: "rgba(239, 68, 68, 0.85)",
+      borderColor: "#dc2626",
+      borderWidth: 1,
+    });
+  }
+
+  state.p2SupportChart = new Chart(ctx, {
+    type: "bar",
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      onClick: (_evt, elements) => {
+        if (!elements || !elements.length) return;
+        const idx = elements[0].index;
+        const targetBeh = topBehs[idx];
+        if (targetBeh) {
+          state.selectedBehaviorIdx = targetBeh.behavior_idx;
+          loadBehaviorDetail(targetBeh.behavior_idx);
+          switchToPage("page-3");
+        }
+      },
+      plugins: {
+        legend: { position: "top", labels: { boxWidth: 11, font: { size: 10.5 } } },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const b = topBehs[items[0].dataIndex];
+              return `${b.id} — ${b.short_flow}`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11, weight: "bold" } } },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          title: { display: true, text: "N° Process Executions (Supporto S)", font: { size: 10.5 } },
+          ticks: { font: { size: 10 } },
+        },
+      },
+    },
+  });
 }
 
 function renderMetricCellForZones(beh, metricKey, zones, isKpiFormatted) {
@@ -577,7 +796,6 @@ function renderMetricCellForZones(beh, metricKey, zones, isKpiFormatted) {
     return `<span class="band-val ${z}">${text}</span>`;
   }
 
-  // Multi-band view (2 or 3 bands side-by-side inside each metric column, exactly as in Mockup p.7!)
   const pills = zones
     .map((z) => {
       const val = beh.zones[z][metricKey];
@@ -588,15 +806,80 @@ function renderMetricCellForZones(beh, metricKey, zones, isKpiFormatted) {
   return `<div class="multi-band-cell">${pills}</div>`;
 }
 
+function renderVisualSupportCell(beh, zones) {
+  const sLow = zones.includes("low") ? beh.zones.low.S : 0;
+  const sMid = zones.includes("mid") ? beh.zones.mid.S : 0;
+  const sHigh = zones.includes("high") ? beh.zones.high.S : 0;
+  const sTot = sLow + sMid + sHigh;
+  const pctLow = sTot > 0 ? ((100 * sLow) / sTot).toFixed(1) : 0;
+  const pctMid = sTot > 0 ? ((100 * sMid) / sTot).toFixed(1) : 0;
+  const pctHigh = sTot > 0 ? ((100 * sHigh) / sTot).toFixed(1) : 0;
+
+  return `
+    <div class="table-support-visual" title="Sotto media: ${sLow} PE | In media: ${sMid} PE | Sopra media: ${sHigh} PE">
+      <div class="table-support-top">
+        <strong>${sTot} PE</strong>
+        <span class="muted-text">${beh.selected.support_pct}%</span>
+      </div>
+      <div class="stacked-bar-mini">
+        <div class="stacked-seg-low" style="width:${pctLow}%"></div>
+        <div class="stacked-seg-mid" style="width:${pctMid}%"></div>
+        <div class="stacked-seg-high" style="width:${pctHigh}%"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderVisualImpactCell(beh, maxAbsImp) {
+  const imp = beh.selected.improvement;
+  const pctWidth = maxAbsImp > 0 ? Math.min(100, Math.max(6, Math.round((100 * Math.abs(imp)) / maxAbsImp))) : 0;
+  const isFast = imp > 0;
+  const isSlow = imp < 0;
+  const label = isFast
+    ? `⚡ +${formatKpi(imp)}`
+    : isSlow
+    ? `🐢 ${formatKpi(imp)}`
+    : "Neutro";
+  const cls = isFast ? "pos-imp" : isSlow ? "neg-imp" : "muted-text";
+
+  return `
+    <div class="impact-bar-cell">
+      <div class="impact-bar-header">
+        <span class="${cls}">${label}</span>
+        <small class="muted-text">${isFast ? "Velocizza" : isSlow ? "Rallenta" : ""}</small>
+      </div>
+      <div class="impact-track">
+        <div class="${isFast ? "impact-fill-fast" : isSlow ? "impact-fill-slow" : ""}" style="width: ${pctWidth}%;"></div>
+      </div>
+    </div>
+  `;
+}
+
 function renderBehaviorsRows(data) {
   const tbody = document.getElementById("behaviors-tbody");
   const zones = data.active_zones;
   const list = data.behaviors || [];
+  const kpiShort = data.kpi?.short_label || state.kpiKey || "TC";
+
+  const thMean = document.getElementById("th-p2-kpi-mean");
+  const thComp = document.getElementById("th-p2-kpi-comp");
+  const thImp = document.getElementById("th-p2-kpi-imp");
+  if (thMean) thMean.innerHTML = `${kpiShort} <small>(Con B)</small>`;
+  if (thComp) thComp.innerHTML = `${kpiShort}<sub>comp</sub> <small>(Senza B)</small>`;
+  if (thImp) thImp.innerHTML = `Impatto (${kpiShort}<sub>comp</sub> &minus; ${kpiShort})`;
+
+  const countLbl = document.getElementById("p2-table-count-label");
+  if (countLbl) {
+    countLbl.textContent = `(${data.summaries?.selected?.active_label || list.length} behaviors attivi nelle fasce selezionate)`;
+  }
 
   if (!list.length) {
     tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;">Nessun Behavior estratto per questa configurazione &gamma;. Seleziona un altro livello di astrazione.</td></tr>`;
     return;
   }
+
+  const maxAbsImp = Math.max(1, ...list.map((b) => Math.abs(b.selected.improvement || 0)));
+  const isVisual = state.p2TableMode !== "numeric";
 
   const rowsHtml = list.map((b) => {
     const isSelected = b.behavior_idx === state.selectedBehaviorIdx;
@@ -605,22 +888,37 @@ function renderBehaviorsRows(data) {
       .map((o) => `<span class="obj-chip">${o}</span>`)
       .join("");
 
+    const sCell = isVisual
+      ? renderVisualSupportCell(b, zones)
+      : renderMetricCellForZones(b, "S", zones, false);
+
+    const tcCell = isVisual
+      ? `<strong>${formatKpi(b.selected.TC)}</strong>`
+      : renderMetricCellForZones(b, "TC", zones, true);
+
+    const tcCompCell = isVisual
+      ? `<span class="muted-text">${formatKpi(b.selected.TC_comp)}</span>`
+      : renderMetricCellForZones(b, "TC_comp", zones, true);
+
+    const impCell = isVisual
+      ? renderVisualImpactCell(b, maxAbsImp)
+      : renderMetricCellForZones(b, "improvement", zones, true);
+
     return `<tr class="${isSelected ? "selected-row" : ""}" data-bidx="${b.behavior_idx}">
       <td style="text-align:center;" class="chk-cell">
         <input type="checkbox" class="beh-compare-chk" data-bidx="${b.behavior_idx}" ${isChecked ? "checked" : ""} />
       </td>
       <td><span class="beh-id-badge">${b.id}</span></td>
       <td>
-        <strong>${b.name}</strong>
-        <span class="flow-preview">${b.short_flow}</span>
+        <span class="flow-preview" style="margin-left:0;font-weight:600;color:var(--text-main);">${b.short_flow}</span>
       </td>
       <td>${objChips || "-"}</td>
-      <td class="metric-cell">${renderMetricCellForZones(b, "S", zones, false)}</td>
-      <td class="metric-cell">${renderMetricCellForZones(b, "TC", zones, true)}</td>
-      <td class="metric-cell">${renderMetricCellForZones(b, "TC_comp", zones, true)}</td>
-      <td class="metric-cell">${renderMetricCellForZones(b, "improvement", zones, true)}</td>
+      <td class="metric-cell">${sCell}</td>
+      <td class="metric-cell">${tcCell}</td>
+      <td class="metric-cell">${tcCompCell}</td>
+      <td class="metric-cell">${impCell}</td>
       <td style="text-align:center;">
-        <button class="btn btn-xs btn-primary btn-inspect-beh" data-bidx="${b.behavior_idx}">🔍 Rete &amp; Grafici</button>
+        <button class="btn btn-xs btn-primary btn-inspect-beh" data-bidx="${b.behavior_idx}">🔍 Rete</button>
       </td>
     </tr>`;
   });
@@ -1291,6 +1589,10 @@ function switchToPage(pageId) {
   setTimeout(() => {
     if (pageId === "page-1" && state.gaussianChart) {
       state.gaussianChart.resize();
+    } else if (pageId === "page-2") {
+      if (state.behaviorsData) {
+        renderP2ExecutiveDashboard(state.behaviorsData);
+      }
     } else if (pageId === "page-3") {
       if (state.lastDetailData) {
         renderDetailScatterChart(state.lastDetailData);
@@ -1500,6 +1802,21 @@ function bindUIEvents() {
     state.behSortDir = state.behSortDir === "desc" ? "asc" : "desc";
     btn.textContent = state.behSortDir === "desc" ? "▼ Desc" : "▲ Asc";
     loadBehaviorsTable();
+  });
+
+  // Page 2 Table mode toggle (Visual Bars vs Numeric per Zone)
+  document.getElementById("btn-p2-mode-visual")?.addEventListener("click", () => {
+    state.p2TableMode = "visual";
+    document.getElementById("btn-p2-mode-visual")?.classList.add("active");
+    document.getElementById("btn-p2-mode-numeric")?.classList.remove("active");
+    if (state.behaviorsData) renderBehaviorsRows(state.behaviorsData);
+  });
+
+  document.getElementById("btn-p2-mode-numeric")?.addEventListener("click", () => {
+    state.p2TableMode = "numeric";
+    document.getElementById("btn-p2-mode-numeric")?.classList.add("active");
+    document.getElementById("btn-p2-mode-visual")?.classList.remove("active");
+    if (state.behaviorsData) renderBehaviorsRows(state.behaviorsData);
   });
 
   document.getElementById("chk-select-all-beh").addEventListener("change", (e) => {
