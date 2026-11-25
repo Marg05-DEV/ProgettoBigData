@@ -10,8 +10,11 @@ from flask import Flask, jsonify, render_template, request
 
 from backend.analytics import (
     compare_behaviors,
+    compute_behavior_centric_distribution,
     compute_behavior_detail,
+    compute_behavior_network_and_quadrant,
     compute_behaviors_analysis,
+    compute_regression_tree_analysis,
     compute_situation_table,
     compute_tripartite_zones,
 )
@@ -250,6 +253,58 @@ def api_compare():
     return jsonify({"status": "ok", **result})
 
 
+@app.route("/api/behavior-distribution", methods=["GET"])
+def api_behavior_distribution():
+    store = get_store()
+    cfg_idx = int(request.args.get("cfg_idx", 0))
+    try:
+        threshold_pct = float(request.args.get("threshold_pct", 20.0))
+    except ValueError:
+        threshold_pct = 20.0
+    result = compute_behavior_centric_distribution(
+        store=store,
+        cfg_idx=cfg_idx,
+        threshold_pct=threshold_pct,
+    )
+    return jsonify({"status": "ok", **result})
+
+
+@app.route("/api/regression-tree", methods=["GET"])
+def api_regression_tree():
+    store = get_store()
+    cfg_idx = int(request.args.get("cfg_idx", 0))
+    max_depth = int(request.args.get("max_depth", 3))
+    min_leaf = int(request.args.get("min_samples_leaf", 25))
+    result = compute_regression_tree_analysis(
+        store=store,
+        cfg_idx=cfg_idx,
+        max_depth=max_depth,
+        min_samples_leaf=min_leaf,
+    )
+    return jsonify(result)
+
+
+@app.route("/api/behavior-visual-analysis", methods=["GET"])
+def api_behavior_visual_analysis():
+    store = get_store()
+    cfg_idx = int(request.args.get("cfg_idx", 0))
+    try:
+        min_jaccard = float(request.args.get("min_jaccard", 0.25))
+    except ValueError:
+        min_jaccard = 0.25
+    try:
+        threshold_pct = float(request.args.get("threshold_pct", 20.0))
+    except ValueError:
+        threshold_pct = 20.0
+    result = compute_behavior_network_and_quadrant(
+        store=store,
+        cfg_idx=cfg_idx,
+        min_jaccard=min_jaccard,
+        threshold_pct=threshold_pct,
+    )
+    return jsonify(result)
+
+
 @app.route("/api/reload-folder", methods=["POST"])
 def api_reload_folder():
     global _STORE
@@ -291,3 +346,5 @@ if __name__ == "__main__":
     get_store()
     print(f"[Big Data OCPM Tool] Server starting on http://127.0.0.1:{port}")
     app.run(host=host, port=port, debug=debug)
+
+

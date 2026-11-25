@@ -1,8 +1,13 @@
 /* ==========================================================================
-   Big Data OCPM Behavior Tool — Frontend Interactive Controller
-   Implements Phase 1 (Situation Table + Gaussian Tripartite Filter),
-   Phase 2 (Multi-band Comparative Behaviors Table & Synthetic Dashboard),
-   and Phase 3 (Object-Centric Petri Net Inspection & Side-by-Side Comparison).
+   OCPM Behavior Analytics — Clean Controller with Always-On window.history
+   - Page 1: ONLY Situation Table + Behavior Distribution Chart
+   - Page 2: Behaviors List (accessible by clicking on zones / button, with
+             browser Back button returning to Page 1)
+   - Pop-up Modal: Explicit Behavior Direct Graph + KPIs (opened whenever a
+             Behavior B1..BN is clicked in Situation Table, Behaviors List,
+             or Regression Tree; also integrated with window.history!)
+   - Page 3: Regression Tree Causal Analysis on TC
+   - Page 4: Multi-level Abstraction Explorer (gamma)
    ========================================================================== */
 
 if (window.cytoscape && window.cytoscapeDagre) {
@@ -12,51 +17,53 @@ if (window.cytoscape && window.cytoscapeDagre) {
 const state = {
   meta: null,
   cfgIdx: 0,
-  kpiKey: "TC",
   unitFmt: "pretty", // 'pretty' | 'raw'
-  filterMethod: "quantile", // 'quantile' | 'sigma'
-  thresholdPct: 5.0,
-  kSigma: 1.5,
-  activeZones: ["low", "mid", "high"], // 1, 2 or 3 selected zones
+  activeTab: "tab-page1",
+  popupBehaviorIdx: null, // null when closed, integer behavior_idx when open
 
-  // Situation Table state
+  // Behavior-centric distribution filter
+  behThresholdPct: 20.0,
+  activeBehZones: ["low", "mid", "high"],
+  behDistData: null,
+
+  // Behaviors table state
+  behSearch: "",
+  behSortBy: "S",
+  behSortDir: "desc",
+  selectedBehaviorIdx: 0,
+  checkedBehaviorIndices: new Set(),
+
+  // Situation table state
   peSearch: "",
   peSortBy: "pe_idx",
   peSortDir: "asc",
   peOffset: 0,
-  peLimit: 60,
+  peLimit: 50,
 
-  // Behaviors Table state
-  behSortBy: "S",
-  behSortDir: "desc",
-  behSortZone: "selected",
-  behaviorsData: null,
-  p2TableMode: "visual", // 'visual' (bars) | 'numeric' (pills per zone)
+  // Visual analysis state (Focal Ego-Network + 4-Quadrant Bubble Chart)
+  minJaccard: 0.25,
+  focalBehaviorIdx: null,
+  focalTopN: 5,
+  showIsolatedNodes: false,
+  visZonesFilter: ["low", "mid", "high"],
+  visualData: null,
 
-  // Detail & Comparison state
-  selectedBehaviorIdx: 0,
-  detailGraphMode: "ocpn", // 'ocpn' | 'dag'
-  lastDetailData: null,
-  checkedBehaviorIndices: new Set(),
-
-  // Chart & Cytoscape instances
-  gaussianChart: null,
-  p2ImpactChart: null,
-  p2SupportChart: null,
-  scatterChart: null,
+  // Instances
+  behDistChart: null,
   pieChart: null,
-  detailCy: null,
+  inspCy: null,
+  netCy: null,
+  quadrantChart: null,
   compareCyList: [],
+  _isRestoringHistory: false,
 };
 
-// Object type palette for Petri Net Places & Edges
 const OBJECT_PALETTE = [
   { bg: "#dbeafe", border: "#2563eb", text: "#1e3a8a" },
   { bg: "#fef3c7", border: "#d97706", text: "#78350f" },
   { bg: "#dcfce7", border: "#16a34a", text: "#14532d" },
   { bg: "#f3e8ff", border: "#9333ea", text: "#581c87" },
   { bg: "#ffe4e6", border: "#e11d48", text: "#881337" },
-  { bg: "#ccfbf1", border: "#0d9488", text: "#134e4a" },
 ];
 
 function getObjectColor(objType) {
@@ -64,21 +71,17 @@ function getObjectColor(objType) {
   const types = (state.meta && state.meta.types) || [];
   let idx = types.indexOf(objType);
   if (idx < 0) {
-    let hash = 0;
-    for (let i = 0; i < objType.length; i++) hash = (hash * 31 + objType.charCodeAt(i)) | 0;
-    idx = Math.abs(hash);
+    let h = 0;
+    for (let i = 0; i < objType.length; i++) h = (h * 31 + objType.charCodeAt(i)) | 0;
+    idx = Math.abs(h);
   }
   return OBJECT_PALETTE[idx % OBJECT_PALETTE.length];
 }
 
-function formatKpi(val, kpiKeyOverride) {
+function formatTC(val) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
   const num = Number(val);
-  const kKey = kpiKeyOverride || state.kpiKey;
-  const kpiObj = state.meta?.kpis?.find((k) => k.key === kKey);
-  const unit = kpiObj ? kpiObj.unit : kKey === "TC" ? "s" : kKey === "C" ? "€" : "";
-
-  if (unit === "s" && state.unitFmt === "pretty") {
+  if (state.unitFmt === "pretty") {
     const sign = num < 0 ? "-" : "";
     const av = Math.abs(num);
     if (av >= 86400) return `${sign}${(av / 86400).toFixed(2)} g`;
@@ -86,30 +89,98 @@ function formatKpi(val, kpiKeyOverride) {
     if (av >= 60) return `${sign}${(av / 60).toFixed(1)} min`;
     return `${sign}${av.toFixed(1)} s`;
   }
-  if (unit === "€") {
-    return `${num.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-  }
-  return num.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function buildFilterQueryParams() {
-  const params = new URLSearchParams();
-  params.set("cfg_idx", state.cfgIdx);
-  params.set("kpi", state.kpiKey);
-  params.set("method", state.filterMethod);
-  params.set("threshold_pct", state.thresholdPct);
-  params.set("k_sigma", state.kSigma);
-  params.set("zones", state.activeZones.join(","));
-  return params;
+  return `${num.toLocaleString("it-IT", { maximumFractionDigits: 1 })} s`;
 }
 
 // ============================================================================
-// INITIALIZATION & META LOADING
+// ALWAYS-ON BROWSER HISTORY MANAGER (pushState / popstate)
+// ============================================================================
+function buildHistorySnapshot() {
+  return {
+    tab: state.activeTab,
+    cfgIdx: state.cfgIdx,
+    zones: [...state.activeBehZones],
+    popupBeh: state.popupBehaviorIdx,
+  };
+}
+
+function buildUrlHash(snap) {
+  const parts = [`tab=${snap.tab}`, `cfg=${snap.cfgIdx}`, `zones=${snap.zones.join(",")}`];
+  if (snap.popupBeh !== null && snap.popupBeh !== undefined) {
+    parts.push(`beh=${snap.popupBeh}`);
+  }
+  return `#${parts.join("&")}`;
+}
+
+function pushAppHistory() {
+  if (state._isRestoringHistory) return;
+  const snap = buildHistorySnapshot();
+  const hash = buildUrlHash(snap);
+  if (window.location.hash !== hash) {
+    window.history.pushState(snap, "", hash);
+  }
+}
+
+async function restoreFromHistoryState(snap) {
+  if (!snap) return;
+  state._isRestoringHistory = true;
+  try {
+    let cfgChanged = false;
+    if (typeof snap.cfgIdx === "number" && snap.cfgIdx !== state.cfgIdx) {
+      state.cfgIdx = snap.cfgIdx;
+      const selCfg = document.getElementById("select-cfg");
+      if (selCfg) selCfg.value = state.cfgIdx;
+      cfgChanged = true;
+    }
+
+    if (Array.isArray(snap.zones) && snap.zones.length > 0) {
+      state.activeBehZones = [...snap.zones];
+      ["low", "mid", "high"].forEach((zk) => {
+        document.getElementById(`bcard-${zk}`)?.classList.toggle("active", state.activeBehZones.includes(zk));
+      });
+    }
+
+    if (cfgChanged) {
+      await refreshAll(false);
+    } else if (state.behDistData) {
+      renderBehaviorDistributionChart(state.behDistData);
+      renderBehaviorsTable();
+    }
+
+    if (snap.tab && snap.tab !== state.activeTab) {
+      switchTab(snap.tab, false);
+    }
+
+    if (snap.popupBeh !== null && snap.popupBeh !== undefined) {
+      await openBehaviorPopup(snap.popupBeh, false);
+    } else {
+      closeBehaviorPopup(false);
+    }
+  } finally {
+    state._isRestoringHistory = false;
+  }
+}
+
+// ============================================================================
+// INITIALIZATION
 // ============================================================================
 async function initApp() {
-  bindUIEvents();
+  bindEvents();
   await loadMetadata();
-  await refreshAllViews();
+  await refreshAll(false);
+
+  // Set initial history state so Back button always has a baseline
+  const initSnap = buildHistorySnapshot();
+  window.history.replaceState(initSnap, "", buildUrlHash(initSnap));
+
+  window.addEventListener("popstate", (e) => {
+    if (e.state) {
+      restoreFromHistoryState(e.state);
+    } else {
+      closeBehaviorPopup(false);
+      switchTab("tab-page1", false);
+    }
+  });
 }
 
 async function loadMetadata() {
@@ -117,277 +188,241 @@ async function loadMetadata() {
   const data = await res.json();
   state.meta = data;
 
-  const badge = document.getElementById("dataset-badge");
-  const sqliteInfo = data.sqlite_file ? ` | OCEL: ${data.sqlite_file}` : "";
-  badge.textContent = `Dataset: ${data.pkl_file || "Bundle"} (${data.n_executions} PE, ${data.n_events} Eventi, ${data.n_objects} Oggetti — Leading: ${data.leading_type}${sqliteInfo})`;
+  document.getElementById("dataset-badge").textContent =
+    `${data.pkl_file || "Bundle"} — ${data.n_executions} Process Executions | ${data.n_events} Eventi | Oggetto Guida: ${data.leading_type}`;
 
   document.getElementById("input-folder-path").value = data.data_dir || "";
 
-  // Populate Configuration (gamma) selector
   const selCfg = document.getElementById("select-cfg");
   selCfg.innerHTML = "";
-  let firstInteresting = 0;
+  let firstValid = 0;
   data.configurations.forEach((c, idx) => {
-    if (c.n_behaviors > 0 && firstInteresting === 0 && idx > 0 && data.configurations[0].n_behaviors === 0) {
-      firstInteresting = idx;
+    if (c.n_behaviors > 0 && data.configurations[firstValid].n_behaviors === 0) {
+      firstValid = idx;
     }
     const opt = document.createElement("option");
     opt.value = c.cfg_idx;
-    opt.textContent = `[γ #${c.cfg_idx}] (${c.cfg.join(",")}) ${c.label} — ${c.n_behaviors} Behaviors (K=${c.K})`;
+    opt.textContent = `[γ #${c.cfg_idx}] (${c.cfg.join(",")}) ${c.label} — ${c.n_behaviors} Behaviors`;
     selCfg.appendChild(opt);
   });
-  state.cfgIdx = firstInteresting;
+  state.cfgIdx = firstValid;
   selCfg.value = state.cfgIdx;
 
-  // Populate KPI selector (in topbar, inside "Filtra PE" chart card, and on Page 3 detail)
-  const selKpi = document.getElementById("select-kpi");
-  const filterKpiSel = document.getElementById("filter-kpi-select");
-  const detailKpiSel = document.getElementById("select-detail-kpi");
-  selKpi.innerHTML = "";
-  if (filterKpiSel) filterKpiSel.innerHTML = "";
-  if (detailKpiSel) detailKpiSel.innerHTML = "";
-
-  data.kpis.forEach((k) => {
-    const opt = document.createElement("option");
-    opt.value = k.key;
-    opt.textContent = k.label;
-    selKpi.appendChild(opt);
-
-    if (filterKpiSel) {
-      const opt2 = document.createElement("option");
-      opt2.value = k.key;
-      opt2.textContent = `Filtra per ${k.short_label} — ${k.label}`;
-      filterKpiSel.appendChild(opt2);
-    }
-
-    if (detailKpiSel) {
-      const opt3 = document.createElement("option");
-      opt3.value = k.key;
-      opt3.textContent = `${k.short_label} — ${k.label}`;
-      detailKpiSel.appendChild(opt3);
-    }
-  });
-  state.kpiKey = data.primary_kpi || "TC";
-  selKpi.value = state.kpiKey;
-  if (filterKpiSel) filterKpiSel.value = state.kpiKey;
-  if (detailKpiSel) detailKpiSel.value = state.kpiKey;
+  renderAbstractionsTab();
 }
 
-async function refreshAllViews() {
+async function refreshAll(recordHistory = false) {
   await Promise.all([
-    loadDistributionAndZones(),
+    loadBehaviorDistributionAndList(),
     loadSituationTable(),
-    loadBehaviorsTable(),
   ]);
-  await loadBehaviorDetail(state.selectedBehaviorIdx);
-  const navSelect = document.getElementById("nav-page-select");
-  if (navSelect && navSelect.value === "page-4" && state.checkedBehaviorIndices.size >= 2) {
-    await runBehaviorComparison();
+  if (state.activeTab === "tab-visual") {
+    await loadVisualBehaviorAnalysis();
   }
+  if (state.popupBehaviorIdx !== null) {
+    await openBehaviorPopup(state.popupBehaviorIdx, false);
+  }
+  renderAbstractionsTab();
+  if (recordHistory) pushAppHistory();
 }
 
 // ============================================================================
-// PHASE 1.1: GAUSSIAN KPI DISTRIBUTION & TRIPARTITE FILTER
+// PAGE 1: BEHAVIOR-CENTRIC DISTRIBUTION CHART & 3 COHORT CARDS
 // ============================================================================
-async function loadDistributionAndZones() {
-  const params = buildFilterQueryParams();
-  const res = await fetch(`/api/phase1/distribution?${params.toString()}`);
+async function loadBehaviorDistributionAndList() {
+  const url = `/api/behavior-distribution?cfg_idx=${state.cfgIdx}&threshold_pct=${state.behThresholdPct}`;
+  const res = await fetch(url);
   const data = await res.json();
   if (data.status !== "ok") return;
 
-  const part = data.partition;
-  const kpiShort = data.kpi?.short_label || state.kpiKey;
-  const isBinary = Boolean(part.is_binary);
+  state.behDistData = data;
 
-  document.getElementById("threshold-pct-wrap")?.classList.toggle("hidden", isBinary);
-  document.getElementById("binary-kpi-notice")?.classList.toggle("hidden", !isBinary);
-  document.getElementById("pill-zone-mid")?.classList.toggle("hidden", isBinary);
+  const half = (data.threshold_pct / 2).toFixed(0);
+  const mid = (100 - data.threshold_pct).toFixed(0);
+  document.getElementById("beh-tail-hint").textContent =
+    `(${half}% Behaviors Veloci | ${mid}% Behaviors Medi | ${half}% Behaviors Lenti — TC medio log: ${formatTC(data.global_pe_tc_mean)})`;
 
-  const halfTail = (part.threshold_pct / 2).toFixed(1);
-  const midPct = (100 - part.threshold_pct).toFixed(1);
-  document.getElementById("tail-split-hint").textContent = `(${halfTail}% sx | ${midPct}% in media | ${halfTail}% dx)`;
+  ["low", "mid", "high"].forEach((zk) => {
+    const z = data.zones[zk] || { count: 0, pct: 0, avg_tc: 0, avg_support: 0 };
+    document.getElementById(`bzc-${zk}-count`).textContent = `${z.count} Behaviors (${z.pct}%)`;
+    document.getElementById(`bzc-${zk}-tc`).textContent = formatTC(z.avg_tc);
+    document.getElementById(`bzc-${zk}-s`).textContent = `${z.avg_support} PE`;
+  });
 
-  document.getElementById("lbl-left-pct").textContent = isBinary ? "Valore 0" : `${halfTail}%`;
-  document.getElementById("lbl-right-pct").textContent = isBinary ? "Valore 1" : `${halfTail}%`;
-  document.getElementById("lbl-kpi-mean-title").textContent = `${kpiShort} medio`;
-
-  document.getElementById("lbl-low-cut").textContent = formatKpi(part.low_cut);
-  document.getElementById("lbl-mean-val").textContent = formatKpi(part.mean);
-  document.getElementById("lbl-high-cut").textContent = formatKpi(part.high_cut);
-
-  // Update zone pills titles & metadata dynamically based on selected KPI
-  const zLow = part.zones.low;
-  const zMid = part.zones.mid;
-  const zHigh = part.zones.high;
-
-  document.getElementById("pill-low-title").textContent = isBinary ? `${kpiShort} = 0 (Assente)` : `${kpiShort} sotto media`;
-  document.getElementById("pill-mid-title").textContent = `${kpiShort} in media`;
-  document.getElementById("pill-high-title").textContent = isBinary ? `${kpiShort} = 1 (Presente)` : `${kpiShort} sopra media`;
-
-  document.getElementById("pill-low-meta").textContent = `${zLow.count} PE (${zLow.pct}%)`;
-  document.getElementById("pill-mid-meta").textContent = `${zMid.count} PE (${zMid.pct}%)`;
-  document.getElementById("pill-high-meta").textContent = `${zHigh.count} PE (${zHigh.pct}%)`;
-
-  renderGaussianChart(part, kpiShort, isBinary);
+  renderBehaviorDistributionChart(data);
+  renderBehaviorsTable();
 }
 
-function renderGaussianChart(part, kpiShort = "TC", isBinary = false) {
-  const ctx = document.getElementById("gaussian-chart").getContext("2d");
-  const bins = part.distribution_bins || [];
+function renderBehaviorDistributionChart(data) {
+  const ctx = document.getElementById("beh-distribution-chart").getContext("2d");
+  const bins = data.bins || [];
 
-  const labels = bins.map((b) => (isBinary ? (b.center === 0 ? "0 (No)" : "1 (Sì)") : formatKpi(b.center)));
-  const barData = bins.map((b) => b.count);
-  const gaussData = bins.map((b) => b.gaussian);
+  const labels = bins.map((b) => formatTC(b.center));
+  const counts = bins.map((b) => b.behavior_count);
+  const gauss = bins.map((b) => b.gaussian);
 
-  const barColors = bins.map((b) => {
-    const isSelected = state.activeZones.includes(b.zone);
-    const alpha = isSelected ? 0.78 : 0.18;
-    if (b.zone === "low") return `rgba(34, 197, 94, ${alpha})`;
-    if (b.zone === "high") return `rgba(239, 68, 68, ${alpha})`;
-    return `rgba(234, 179, 8, ${alpha})`;
+  const bgColors = bins.map((b) => {
+    const active = state.activeBehZones.includes(b.zone);
+    const a = active ? 0.82 : 0.18;
+    if (b.zone === "low") return `rgba(34, 197, 94, ${a})`;
+    if (b.zone === "high") return `rgba(239, 68, 68, ${a})`;
+    return `rgba(234, 179, 8, ${a})`;
   });
 
-  const barBorders = bins.map((b) => {
-    if (b.zone === "low") return "#16a34a";
-    if (b.zone === "high") return "#dc2626";
-    return "#ca8a04";
-  });
+  const borderColors = bins.map((b) =>
+    b.zone === "low" ? "#16a34a" : b.zone === "high" ? "#dc2626" : "#ca8a04"
+  );
 
-  // Plugin to draw vertical dashed lines for Low Cut, Mean, and High Cut (matching Mockup p.6)
-  const verticalLinesPlugin = {
-    id: "verticalCutLines",
+  const cutLinesPlugin = {
+    id: "behCutLines",
     afterDraw(chart) {
-      if (isBinary || bins.length < 3) return;
+      if (bins.length < 3) return;
       const { ctx: c, chartArea, scales } = chart;
       const xAxis = scales.x;
       if (!xAxis) return;
 
-      function findBinPosition(targetVal) {
+      function getX(val) {
         for (let i = 0; i < bins.length; i++) {
-          if (targetVal >= bins[i].start && targetVal <= bins[i].end) {
-            return xAxis.getPixelForValue(i);
-          }
+          if (val >= bins[i].start && val <= bins[i].end) return xAxis.getPixelForValue(i);
         }
         return null;
       }
 
       const lines = [
-        { val: part.low_cut, color: "#16a34a", label: `${(part.threshold_pct / 2).toFixed(1)}%` },
-        { val: part.mean, color: "#0f172a", label: `${kpiShort} medio` },
-        { val: part.high_cut, color: "#dc2626", label: `${(part.threshold_pct / 2).toFixed(1)}%` },
+        { val: data.low_cut, color: "#16a34a", lbl: "Veloci" },
+        { val: data.mean, color: "#0f172a", lbl: "TC Medio" },
+        { val: data.high_cut, color: "#dc2626", lbl: "Lenti" },
       ];
-
       lines.forEach((ln) => {
-        const xPos = findBinPosition(ln.val);
-        if (xPos === null) return;
+        const x = getX(ln.val);
+        if (x === null) return;
         c.save();
         c.beginPath();
         c.setLineDash([5, 4]);
-        c.lineWidth = 1.8;
+        c.lineWidth = 1.7;
         c.strokeStyle = ln.color;
-        c.moveTo(xPos, chartArea.top);
-        c.lineTo(xPos, chartArea.bottom);
+        c.moveTo(x, chartArea.top);
+        c.lineTo(x, chartArea.bottom);
         c.stroke();
-
         c.fillStyle = ln.color;
         c.font = "bold 10px Inter, sans-serif";
         c.textAlign = "center";
-        c.fillText(ln.label, xPos, chartArea.top + 10);
+        c.fillText(ln.lbl, x, chartArea.top + 10);
         c.restore();
       });
     },
   };
 
-  if (state.gaussianChart) {
-    state.gaussianChart.destroy();
-  }
+  if (state.behDistChart) state.behDistChart.destroy();
 
-  const datasets = [];
-  if (!isBinary) {
-    datasets.push({
-      type: "line",
-      label: `Curva di Densità (${kpiShort})`,
-      data: gaussData,
-      borderColor: "#1e293b",
-      borderWidth: 2.2,
-      pointRadius: 0,
-      tension: 0.4,
-      fill: false,
-      order: 1,
-    });
-  }
-  datasets.push({
-    type: "bar",
-    label: "Process Executions (PE)",
-    data: barData,
-    backgroundColor: barColors,
-    borderColor: barBorders,
-    borderWidth: 1,
-    barPercentage: isBinary ? 0.45 : 1.0,
-    categoryPercentage: isBinary ? 0.6 : 0.96,
-    order: 2,
-  });
-
-  state.gaussianChart = new Chart(ctx, {
+  state.behDistChart = new Chart(ctx, {
     type: "bar",
     data: {
       labels,
-      datasets,
+      datasets: [
+        {
+          type: "line",
+          label: "Curva di Densità Behaviors",
+          data: gauss,
+          borderColor: "#0f172a",
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.4,
+          order: 1,
+        },
+        {
+          type: "bar",
+          label: "N° Behaviors (clicca per vedere la lista)",
+          data: counts,
+          backgroundColor: bgColors,
+          borderColor: borderColors,
+          borderWidth: 1,
+          barPercentage: 0.96,
+          categoryPercentage: 0.95,
+          order: 2,
+        },
+      ],
     },
-    plugins: [verticalLinesPlugin],
+    plugins: [cutLinesPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      interaction: { mode: "index", intersect: false },
-      onClick: (_evt, elements) => {
-        if (!elements || !elements.length) return;
-        const binIdx = elements[0].index;
-        const clickedZone = bins[binIdx]?.zone;
-        if (clickedZone) {
-          toggleZoneSelection(clickedZone);
+      onClick: (_e, els) => {
+        if (!els || !els.length) return;
+        const b = bins[els[0].index];
+        if (b && b.zone) {
+          // Clicking a bar filters to that zone and navigates to Lista Behaviors (with Back button support!)
+          state.activeBehZones = [b.zone];
+          ["low", "mid", "high"].forEach((zk) => {
+            document.getElementById(`bcard-${zk}`)?.classList.toggle("active", state.activeBehZones.includes(zk));
+          });
+          renderBehaviorDistributionChart(state.behDistData);
+          renderBehaviorsTable();
+          switchTab("tab-behaviors", true);
         }
       },
       plugins: {
-        legend: {
-          display: true,
-          position: "top",
-          labels: { boxWidth: 12, font: { size: 11 } },
-        },
+        legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } },
         tooltip: {
           callbacks: {
             title: (items) => {
               const b = bins[items[0].dataIndex];
-              const zName = b.zone === "low" ? "Sotto media (Fast)" : b.zone === "high" ? "Sopra media (Slow)" : "In media";
-              return `Intervallo: ${formatKpi(b.start)} — ${formatKpi(b.end)} [${zName}]`;
+              return `TC Medio Behavior: ${formatTC(b.start)} — ${formatTC(b.end)}`;
+            },
+            afterBody: (items) => {
+              const b = bins[items[0].dataIndex];
+              const ids = (b.behavior_ids || []).slice(0, 8).join(", ");
+              return `Supporto cumulato: ${b.support_sum} PE\nBehaviors: ${ids || "Nessuno"}\n(Clicca per aprire la Lista Behaviors di questa fascia)`;
             },
           },
         },
       },
       scales: {
         x: {
+          title: { display: true, text: "Tempo di Completamento Medio del Behavior (TC)", font: { size: 11, weight: "bold" } },
           ticks: { maxTicksLimit: 8, font: { size: 10 } },
           grid: { display: false },
         },
         y: {
           beginAtZero: true,
-          title: { display: true, text: "N° Process Executions", font: { size: 11 } },
-          ticks: { font: { size: 10 } },
+          title: { display: true, text: "N° Behaviors", font: { size: 11, weight: "bold" } },
+          ticks: { precision: 0, font: { size: 10 } },
         },
       },
     },
   });
 }
 
+function toggleBehZone(zoneKey) {
+  const idx = state.activeBehZones.indexOf(zoneKey);
+  if (idx >= 0) {
+    if (state.activeBehZones.length > 1) state.activeBehZones.splice(idx, 1);
+  } else {
+    state.activeBehZones.push(zoneKey);
+  }
+  ["low", "mid", "high"].forEach((zk) => {
+    document.getElementById(`bcard-${zk}`)?.classList.toggle("active", state.activeBehZones.includes(zk));
+  });
+  if (state.behDistData) {
+    renderBehaviorDistributionChart(state.behDistData);
+    renderBehaviorsTable();
+  }
+  pushAppHistory();
+}
+
 // ============================================================================
-// PHASE 1.2: SITUATION TABLE (Mockup 2.2: Features B1..BN | KPI: TC, C, S)
+// PAGE 1 (LEFT): SITUATION TABLE (Click B1..BN opens Behavior Pop-up Modal!)
 // ============================================================================
 async function loadSituationTable() {
-  const params = buildFilterQueryParams();
-  params.set("search", state.peSearch);
-  params.set("sort_by", state.peSortBy);
-  params.set("sort_dir", state.peSortDir);
-  params.set("offset", state.peOffset);
-  params.set("limit", state.peLimit);
+  const params = new URLSearchParams({
+    cfg_idx: state.cfgIdx,
+    kpi: "TC",
+    search: state.peSearch,
+    sort_by: state.peSortBy,
+    sort_dir: state.peSortDir,
+    offset: state.peOffset,
+    limit: state.peLimit,
+  });
 
   const res = await fetch(`/api/phase1/situation-table?${params.toString()}`);
   const data = await res.json();
@@ -395,950 +430,330 @@ async function loadSituationTable() {
 
   const thead = document.getElementById("situation-thead");
   const tbody = document.getElementById("situation-tbody");
-  const nCols = data.behavior_headers.length;
+  const headers = data.behavior_headers || [];
+  const activeColIdx = state.selectedBehaviorIdx;
 
-  // Build 2-level header matching Mockup p.6 ("Features" over B1..BN, "KPI" over TC, C, S)
-  let trGroup = `<tr>
-    <th rowspan="2" class="sticky-col-left">PE</th>
-    <th colspan="${Math.max(1, nCols)}" class="group-header-features">Features (Behaviors B<sub>1</sub> &hellip; B<sub>${nCols}</sub>)</th>
-    <th colspan="3" class="group-header-kpi">KPI</th>
-  </tr>`;
+  let hHtml = `<tr><th class="sticky-col-left">Process Execution (PE)</th>`;
+  headers.forEach((bh) => {
+    hHtml += `<th class="sit-beh-th" data-bidx="${bh.behavior_idx}" style="cursor:pointer;" title="Clicca per aprire il Pop-up del Grafo di ${bh.id} (Supporto=${bh.support_global} PE)">
+      <span style="text-decoration:underline;color:#1d4ed8;">${bh.id}</span> 🔍
+    </th>`;
+  });
+  hHtml += `<th style="background:#fef3c7;">TC (Tempo Completamento)</th><th style="background:#e0e7ff;">S (N° Behaviors)</th></tr>`;
+  thead.innerHTML = hHtml;
 
-  let trSub = `<tr>`;
-  if (nCols === 0) {
-    trSub += `<th>Nessun Behavior</th>`;
-  } else {
-    data.behavior_headers.forEach((bh) => {
-      trSub += `<th title="Clicca per ispezionare ${bh.id} (Supporto globale: ${bh.support_global})" class="beh-col-header" data-bidx="${bh.behavior_idx}" style="cursor:pointer;">${bh.id}</th>`;
-    });
-  }
-  trSub += `
-    <th class="kpi-col-first" title="Tempo di Completamento (Completion Time)">TC</th>
-    <th title="Costo Ordine / Process Execution">C</th>
-    <th title="Supporto PE (Numero di Behaviors attivi nella PE)">S</th>
-  </tr>`;
-  thead.innerHTML = trGroup + trSub;
-
-  // Bind click on Behavior column headers in Situation Table
-  thead.querySelectorAll(".beh-col-header").forEach((th) => {
+  // Clicking on any B1..BN column header opens the Behavior Pop-up Modal
+  thead.querySelectorAll(".sit-beh-th").forEach((th) => {
     th.addEventListener("click", () => {
       const bIdx = Number(th.dataset.bidx);
-      state.selectedBehaviorIdx = bIdx;
-      loadBehaviorDetail(bIdx);
-      switchToPage("page-3");
+      openBehaviorPopup(bIdx, true);
     });
   });
 
-  // Render rows
-  if (!data.rows.length) {
-    tbody.innerHTML = `<tr><td colspan="${nCols + 4}" style="text-align:center;padding:20px;">Nessuna Process Execution trovata nei filtri selezionati.</td></tr>`;
+  const rows = data.rows || [];
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="${headers.length + 3}" style="padding:18px;text-align:center;">Nessuna Process Execution trovata.</td></tr>`;
   } else {
-    const htmlRows = data.rows.map((r) => {
-      const dotClass = r.zone === "low" ? "dot-low" : r.zone === "high" ? "dot-high" : "dot-mid";
-      const featCells = nCols === 0
-        ? `<td class="cell-n">-</td>`
-        : r.features.map((f) => `<td class="${f === "Y" ? "cell-y" : "cell-n"}">${f}</td>`).join("");
+    tbody.innerHTML = rows
+      .map((r) => {
+        const fCells = r.features
+          .map((f, idx) => {
+            const bIdx = headers[idx]?.behavior_idx ?? idx;
+            return `<td class="${f === "Y" ? "cell-y sit-cell-click" : "cell-n"}" data-bidx="${bIdx}" style="${f === "Y" ? "cursor:pointer;" : ""}" title="${f === "Y" ? `Clicca per vedere il Behavior B${bIdx + 1}` : ""}">${f}</td>`;
+          })
+          .join("");
+        return `<tr>
+          <td class="sticky-col-left">${r.pe_id} <small class="muted-text">(${r.leading_object})</small></td>
+          ${fCells}
+          <td style="font-weight:700;text-align:right;">${formatTC(r.TC)}</td>
+          <td style="font-weight:700;">${r.S}</td>
+        </tr>`;
+      })
+      .join("");
 
-      return `<tr>
-        <td class="sticky-col-left" title="Oggetto Leading: ${r.leading_object}">
-          <span class="zone-tag-dot ${dotClass}"></span>${r.pe_id}
-          <small style="color:#64748b;font-weight:400;margin-left:4px;">(${r.leading_object})</small>
-        </td>
-        ${featCells}
-        <td class="kpi-cell-first" style="text-align:right;font-weight:600;">${formatKpi(r.TC, "TC")}</td>
-        <td style="text-align:right;">${formatKpi(r.C, "C")}</td>
-        <td style="text-align:center;font-weight:700;">${r.S}</td>
-      </tr>`;
+    // Also allow clicking any 'Y' cell in the Situation Table to open that Behavior's Pop-up
+    tbody.querySelectorAll(".sit-cell-click").forEach((td) => {
+      td.addEventListener("click", () => {
+        const bIdx = Number(td.dataset.bidx);
+        openBehaviorPopup(bIdx, true);
+      });
     });
-    tbody.innerHTML = htmlRows.join("");
   }
 
-  // Update pagination footer
   const start = data.total_filtered === 0 ? 0 : data.offset + 1;
   const end = Math.min(data.offset + data.limit, data.total_filtered);
-  document.getElementById("pe-pagination-info").textContent = `Mostrando ${start} - ${end} di ${data.total_filtered} PE filtrate (su ${data.total_executions} totali)`;
+  document.getElementById("pe-pagination-info").textContent = `Mostrando ${start} - ${end} di ${data.total_filtered} Process Executions`;
   const pageNum = Math.floor(data.offset / data.limit) + 1;
-  const totalPages = Math.max(1, Math.ceil(data.total_filtered / data.limit));
-  document.getElementById("pe-page-label").textContent = `Pag. ${pageNum} / ${totalPages}`;
+  const totPages = Math.max(1, Math.ceil(data.total_filtered / data.limit));
+  document.getElementById("pe-page-label").textContent = `Pag. ${pageNum} / ${totPages}`;
   document.getElementById("pe-prev-page").disabled = data.offset <= 0;
   document.getElementById("pe-next-page").disabled = data.offset + data.limit >= data.total_filtered;
 }
 
 // ============================================================================
-// PHASE 2: BEHAVIORS PROFILING & EXECUTIVE VISUAL DASHBOARD (Charts + Visual Bars)
+// PAGE 2: BEHAVIORS LIST TABLE
 // ============================================================================
-async function loadBehaviorsTable() {
-  const params = buildFilterQueryParams();
-  params.set("sort_by", state.behSortBy);
-  params.set("sort_dir", state.behSortDir);
-  if (state.behSortZone && state.behSortZone !== "selected") {
-    params.set("sort_zone", state.behSortZone);
-  }
+function renderBehaviorsTable() {
+  const tbody = document.getElementById("behaviors-tbody");
+  if (!state.behDistData || !tbody) return;
 
-  const res = await fetch(`/api/phase2/behaviors?${params.toString()}`);
-  const data = await res.json();
-  if (data.status !== "ok") return;
-
-  state.behaviorsData = data;
-  renderActiveZoneBadges(data.active_zones);
-  renderP2ExecutiveDashboard(data);
-  renderBehaviorsRows(data);
-}
-
-function renderActiveZoneBadges(zones) {
-  const container = document.getElementById("behaviors-active-badges");
-  const kpiShort = state.kpiKey || "TC";
-  const labels = {
-    low: `${kpiShort} sotto media (Fast)`,
-    mid: `${kpiShort} in media (Mainstream)`,
-    high: `${kpiShort} sopra media (Slow)`,
-  };
-  container.innerHTML = ["low", "mid", "high"]
-    .map((z) => {
-      const isActive = zones.includes(z);
-      const opacityStyle = isActive ? "opacity:1;cursor:pointer;" : "opacity:0.38;cursor:pointer;filter:grayscale(40%);";
-      return `<button type="button" class="zone-badge ${z}" data-zone="${z}" style="${opacityStyle}" title="Clicca per attivare/disattivare la fascia ${labels[z]}">
-        <span class="zone-tag-dot dot-${z}"></span>${labels[z]} ${isActive ? "✓" : ""}
-      </button>`;
-    })
-    .join("");
-
-  container.querySelectorAll(".zone-badge").forEach((btn) => {
-    btn.addEventListener("click", () => toggleZoneSelection(btn.dataset.zone));
-  });
-
-  // Also update left sidebar active zones summary
-  const sideZones = document.getElementById("sidebar-zones-summary");
-  if (sideZones) {
-    const shortLabels = { low: "Sotto media", mid: "In media", high: "Sopra media" };
-    sideZones.innerHTML = zones
-      .map((z) => `<span class="band-val ${z}">${shortLabels[z]}</span>`)
-      .join("");
-  }
-}
-
-function renderP2ExecutiveDashboard(data) {
-  const zones = data.active_zones || ["low", "mid", "high"];
-  const zSummaries = data.summaries?.zones || {};
-  const globalSum = data.summaries?.global || { n_pe: 1, pe_kpi_mean: 1, behavioral_density: 1 };
-  const kpiShort = data.kpi?.short_label || state.kpiKey || "TC";
-
-  // 1. Render Visual Zone Cards with Progress Bars
-  const cardsGrid = document.getElementById("p2-zone-cards-grid");
-  if (cardsGrid) {
-    const zoneMeta = {
-      low: { title: `${kpiShort} Sotto Media (Fast)`, icon: "🟢", badgeCls: "low" },
-      mid: { title: `${kpiShort} In Media (Mainstream)`, icon: "🟡", badgeCls: "mid" },
-      high: { title: `${kpiShort} Sopra Media (Slow)`, icon: "🔴", badgeCls: "high" },
+  // Render active zone filter pills inside Page 2 toolbar so user can also toggle them from Page 2
+  const pillsBar = document.getElementById("active-zones-pills-bar");
+  if (pillsBar) {
+    const zMeta = {
+      low: { lbl: "🟢 Veloci", cls: "low" },
+      mid: { lbl: "🟡 Medi", cls: "mid" },
+      high: { lbl: "🔴 Lenti", cls: "high" },
     };
-
-    const maxKpiMean = Math.max(
-      1,
-      ...["low", "mid", "high"].map((zk) => zSummaries[zk]?.pe_kpi_mean || 0)
-    );
-    const maxDensity = Math.max(
-      1,
-      ...["low", "mid", "high"].map((zk) => zSummaries[zk]?.behavioral_density || 0)
-    );
-
-    cardsGrid.innerHTML = zones
+    pillsBar.innerHTML = ["low", "mid", "high"]
       .map((zk) => {
-        const s = zSummaries[zk];
-        if (!s) return "";
-        const zm = zoneMeta[zk];
-        const pePct = globalSum.n_pe > 0 ? ((100 * s.n_pe) / globalSum.n_pe).toFixed(1) : "0.0";
-        const activePct = s.n_behaviors_total > 0 ? Math.round((100 * s.n_behaviors_active) / s.n_behaviors_total) : 0;
-        const kpiBarPct = Math.min(100, Math.max(6, Math.round((100 * s.pe_kpi_mean) / maxKpiMean)));
-        const densBarPct = Math.min(100, Math.max(6, Math.round((100 * s.behavioral_density) / maxDensity)));
-
-        return `
-          <div class="p2-zone-card ${zk}">
-            <div class="p2-zcard-top">
-              <div class="p2-zcard-title">${zm.icon} ${zm.title}</div>
-              <span class="band-val ${zk} p2-zcard-badge">${s.n_pe} PE (${pePct}%)</span>
-            </div>
-
-            <div class="p2-zcard-metrics">
-              <div class="p2-zmetric-item">
-                <span class="p2-zmetric-lbl">${kpiShort} Medio PE</span>
-                <span class="p2-zmetric-val">${formatKpi(s.pe_kpi_mean)}</span>
-              </div>
-              <div class="p2-zmetric-item">
-                <span class="p2-zmetric-lbl">Costo Medio</span>
-                <span class="p2-zmetric-val">${formatKpi(s.pe_cost_mean, "C")}</span>
-              </div>
-              <div class="p2-zmetric-item">
-                <span class="p2-zmetric-lbl">Behaviors Attivi</span>
-                <span class="p2-zmetric-val">${s.active_label}</span>
-              </div>
-            </div>
-
-            <div class="p2-zcard-bars">
-              <div class="p2-bar-row">
-                <div class="p2-bar-label-line">
-                  <span>Livello ${kpiShort} rispetto al picco</span>
-                  <strong>${formatKpi(s.pe_kpi_mean)}</strong>
-                </div>
-                <div class="p2-progress-track">
-                  <div class="p2-progress-fill ${zk}" style="width: ${kpiBarPct}%;"></div>
-                </div>
-              </div>
-
-              <div class="p2-bar-row">
-                <div class="p2-bar-label-line">
-                  <span>Complessità (Densità Behaviors / PE)</span>
-                  <strong>${s.behavioral_density} B/PE (${activePct}% attivi)</strong>
-                </div>
-                <div class="p2-progress-track">
-                  <div class="p2-progress-fill ${zk}" style="width: ${densBarPct}%;"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
+        const on = state.activeBehZones.includes(zk);
+        return `<button type="button" class="band-val ${zMeta[zk].cls} p2-zone-toggle" data-zone="${zk}" style="cursor:pointer;border:1px solid currentColor;opacity:${on ? 1 : 0.35};">${zMeta[zk].lbl} ${on ? "✓" : ""}</button>`;
       })
       .join("");
-  }
-
-  // 2. Render Executive Chart A: Diverging Impact Chart (Bottlenecks vs Accelerators)
-  renderP2ImpactChart(data);
-
-  // 3. Render Executive Chart B: Stacked Zone Support Chart
-  renderP2SupportChart(data);
-}
-
-function renderP2ImpactChart(data) {
-  const canvas = document.getElementById("p2-impact-chart");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (state.p2ImpactChart) {
-    state.p2ImpactChart.destroy();
-  }
-
-  const kpiShort = data.kpi?.short_label || state.kpiKey || "TC";
-  const titleEl = document.getElementById("p2-impact-chart-title");
-  if (titleEl) {
-    titleEl.textContent = `🚨 Top Colli di Bottiglia vs ⚡ Acceleratori (Impatto su ${kpiShort})`;
-  }
-
-  const behs = (data.behaviors || []).filter((b) => b.selected.S > 0);
-  // Sort by improvement ascending (most negative = biggest bottlenecks first, most positive = fastest accelerators last)
-  const sortedByImp = [...behs].sort((a, b) => a.selected.improvement - b.selected.improvement);
-
-  let selectedForChart = [];
-  if (sortedByImp.length <= 10) {
-    selectedForChart = sortedByImp;
-  } else {
-    const worst5 = sortedByImp.slice(0, 5);
-    const best5 = sortedByImp.slice(-5);
-    selectedForChart = [...worst5, ...best5];
-  }
-
-  const labels = selectedForChart.map((b) => `${b.id}: ${b.short_flow.slice(0, 28)}`);
-  const values = selectedForChart.map((b) => b.selected.improvement);
-  const bgColors = values.map((v) => (v < 0 ? "rgba(239, 68, 68, 0.82)" : "rgba(34, 197, 94, 0.82)"));
-  const borderColors = values.map((v) => (v < 0 ? "#dc2626" : "#16a34a"));
-
-  state.p2ImpactChart = new Chart(ctx, {
-    type: "bar",
-    data: {
-      labels,
-      datasets: [
-        {
-          label: `Impatto (${kpiShort}_comp - ${kpiShort})`,
-          data: values,
-          backgroundColor: bgColors,
-          borderColor: borderColors,
-          borderWidth: 1.5,
-          borderRadius: 4,
-        },
-      ],
-    },
-    options: {
-      indexAxis: "y",
-      responsive: true,
-      maintainAspectRatio: false,
-      onClick: (_evt, elements) => {
-        if (!elements || !elements.length) return;
-        const idx = elements[0].index;
-        const targetBeh = selectedForChart[idx];
-        if (targetBeh) {
-          state.selectedBehaviorIdx = targetBeh.behavior_idx;
-          loadBehaviorDetail(targetBeh.behavior_idx);
-          switchToPage("page-3");
-        }
-      },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            title: (items) => {
-              const b = selectedForChart[items[0].dataIndex];
-              return `${b.id} — ${b.short_flow}`;
-            },
-            label: (item) => {
-              const b = selectedForChart[item.dataIndex];
-              const imp = b.selected.improvement;
-              const tag = imp < 0 ? "🐢 Rallenta / Aumenta di" : "⚡ Velocizza / Riduce di";
-              return `${tag}: ${formatKpi(Math.abs(imp))} (Con ${b.id}: ${formatKpi(b.selected.TC)} | Senza: ${formatKpi(b.selected.TC_comp)})`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: {
-          grid: { color: "#e2e8f0" },
-          ticks: {
-            font: { size: 10 },
-            callback: (v) => formatKpi(v),
-          },
-        },
-        y: {
-          ticks: { font: { size: 10.5, weight: "bold" } },
-          grid: { display: false },
-        },
-      },
-    },
-  });
-}
-
-function renderP2SupportChart(data) {
-  const canvas = document.getElementById("p2-support-chart");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (state.p2SupportChart) {
-    state.p2SupportChart.destroy();
-  }
-
-  const zones = data.active_zones || ["low", "mid", "high"];
-  const topBehs = (data.behaviors || []).slice(0, 12);
-
-  const labels = topBehs.map((b) => b.id);
-  const datasets = [];
-
-  if (zones.includes("low")) {
-    datasets.push({
-      label: "Sotto media (Fast)",
-      data: topBehs.map((b) => b.zones.low.S),
-      backgroundColor: "rgba(34, 197, 94, 0.85)",
-      borderColor: "#16a34a",
-      borderWidth: 1,
-    });
-  }
-  if (zones.includes("mid")) {
-    datasets.push({
-      label: "In media (Mainstream)",
-      data: topBehs.map((b) => b.zones.mid.S),
-      backgroundColor: "rgba(234, 179, 8, 0.85)",
-      borderColor: "#ca8a04",
-      borderWidth: 1,
-    });
-  }
-  if (zones.includes("high")) {
-    datasets.push({
-      label: "Sopra media (Slow)",
-      data: topBehs.map((b) => b.zones.high.S),
-      backgroundColor: "rgba(239, 68, 68, 0.85)",
-      borderColor: "#dc2626",
-      borderWidth: 1,
+    pillsBar.querySelectorAll(".p2-zone-toggle").forEach((btn) => {
+      btn.addEventListener("click", () => toggleBehZone(btn.dataset.zone));
     });
   }
 
-  state.p2SupportChart = new Chart(ctx, {
-    type: "bar",
-    data: { labels, datasets },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      onClick: (_evt, elements) => {
-        if (!elements || !elements.length) return;
-        const idx = elements[0].index;
-        const targetBeh = topBehs[idx];
-        if (targetBeh) {
-          state.selectedBehaviorIdx = targetBeh.behavior_idx;
-          loadBehaviorDetail(targetBeh.behavior_idx);
-          switchToPage("page-3");
-        }
-      },
-      plugins: {
-        legend: { position: "top", labels: { boxWidth: 11, font: { size: 10.5 } } },
-        tooltip: {
-          callbacks: {
-            title: (items) => {
-              const b = topBehs[items[0].dataIndex];
-              return `${b.id} — ${b.short_flow}`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11, weight: "bold" } } },
-        y: {
-          stacked: true,
-          beginAtZero: true,
-          title: { display: true, text: "N° Process Executions (Supporto S)", font: { size: 10.5 } },
-          ticks: { font: { size: 10 } },
-        },
-      },
-    },
-  });
-}
+  const allBehs = state.behDistData.behaviors || [];
+  const q = state.behSearch.trim().toLowerCase();
 
-function renderMetricCellForZones(beh, metricKey, zones, isKpiFormatted) {
-  if (zones.length === 1) {
-    const z = zones[0];
-    const val = beh.zones[z][metricKey];
-    const text = isKpiFormatted ? formatKpi(val) : val;
-    if (metricKey === "improvement") {
-      const cls = val > 0 ? "pos-imp" : val < 0 ? "neg-imp" : "";
-      return `<span class="${cls}">${text}</span>`;
+  let filtered = allBehs.filter((b) => {
+    if (!state.activeBehZones.includes(b.zone)) return false;
+    if (q) {
+      const matchId = b.id.toLowerCase().includes(q);
+      const matchFlow = b.short_flow.toLowerCase().includes(q);
+      const matchObj = (b.objects_involved || []).join(" ").toLowerCase().includes(q);
+      if (!matchId && !matchFlow && !matchObj) return false;
     }
-    return `<span class="band-val ${z}">${text}</span>`;
-  }
+    return true;
+  });
 
-  const pills = zones
-    .map((z) => {
-      const val = beh.zones[z][metricKey];
-      const text = isKpiFormatted ? formatKpi(val) : val;
-      return `<span class="band-val ${z}" title="Fascia ${z}: ${text}">${text}</span>`;
-    })
-    .join("");
-  return `<div class="multi-band-cell">${pills}</div>`;
-}
+  const mult = state.behSortDir === "desc" ? -1 : 1;
+  filtered.sort((a, b) => {
+    if (state.behSortBy === "id") return mult * (a.behavior_idx - b.behavior_idx);
+    if (state.behSortBy === "TC") return mult * (a.TC - b.TC);
+    if (state.behSortBy === "improvement") return mult * (a.improvement - b.improvement);
+    return mult * (a.S - b.S);
+  });
 
-function renderVisualSupportCell(beh, zones) {
-  const sLow = zones.includes("low") ? beh.zones.low.S : 0;
-  const sMid = zones.includes("mid") ? beh.zones.mid.S : 0;
-  const sHigh = zones.includes("high") ? beh.zones.high.S : 0;
-  const sTot = sLow + sMid + sHigh;
-  const pctLow = sTot > 0 ? ((100 * sLow) / sTot).toFixed(1) : 0;
-  const pctMid = sTot > 0 ? ((100 * sMid) / sTot).toFixed(1) : 0;
-  const pctHigh = sTot > 0 ? ((100 * sHigh) / sTot).toFixed(1) : 0;
-
-  return `
-    <div class="table-support-visual" title="Sotto media: ${sLow} PE | In media: ${sMid} PE | Sopra media: ${sHigh} PE">
-      <div class="table-support-top">
-        <strong>${sTot} PE</strong>
-        <span class="muted-text">${beh.selected.support_pct}%</span>
-      </div>
-      <div class="stacked-bar-mini">
-        <div class="stacked-seg-low" style="width:${pctLow}%"></div>
-        <div class="stacked-seg-mid" style="width:${pctMid}%"></div>
-        <div class="stacked-seg-high" style="width:${pctHigh}%"></div>
-      </div>
-    </div>
-  `;
-}
-
-function renderVisualImpactCell(beh, maxAbsImp) {
-  const imp = beh.selected.improvement;
-  const pctWidth = maxAbsImp > 0 ? Math.min(100, Math.max(6, Math.round((100 * Math.abs(imp)) / maxAbsImp))) : 0;
-  const isFast = imp > 0;
-  const isSlow = imp < 0;
-  const label = isFast
-    ? `⚡ +${formatKpi(imp)}`
-    : isSlow
-    ? `🐢 ${formatKpi(imp)}`
-    : "Neutro";
-  const cls = isFast ? "pos-imp" : isSlow ? "neg-imp" : "muted-text";
-
-  return `
-    <div class="impact-bar-cell">
-      <div class="impact-bar-header">
-        <span class="${cls}">${label}</span>
-        <small class="muted-text">${isFast ? "Velocizza" : isSlow ? "Rallenta" : ""}</small>
-      </div>
-      <div class="impact-track">
-        <div class="${isFast ? "impact-fill-fast" : isSlow ? "impact-fill-slow" : ""}" style="width: ${pctWidth}%;"></div>
-      </div>
-    </div>
-  `;
-}
-
-function renderBehaviorsRows(data) {
-  const tbody = document.getElementById("behaviors-tbody");
-  const zones = data.active_zones;
-  const list = data.behaviors || [];
-  const kpiShort = data.kpi?.short_label || state.kpiKey || "TC";
-
-  const thMean = document.getElementById("th-p2-kpi-mean");
-  const thComp = document.getElementById("th-p2-kpi-comp");
-  const thImp = document.getElementById("th-p2-kpi-imp");
-  if (thMean) thMean.innerHTML = `${kpiShort} <small>(Con B)</small>`;
-  if (thComp) thComp.innerHTML = `${kpiShort}<sub>comp</sub> <small>(Senza B)</small>`;
-  if (thImp) thImp.innerHTML = `Impatto (${kpiShort}<sub>comp</sub> &minus; ${kpiShort})`;
-
-  const countLbl = document.getElementById("p2-table-count-label");
-  if (countLbl) {
-    countLbl.textContent = `(${data.summaries?.selected?.active_label || list.length} behaviors attivi nelle fasce selezionate)`;
-  }
-
-  if (!list.length) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;">Nessun Behavior estratto per questa configurazione &gamma;. Seleziona un altro livello di astrazione.</td></tr>`;
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:22px;">Nessun Behavior corrisponde ai filtri selezionati.</td></tr>`;
     return;
   }
 
-  const maxAbsImp = Math.max(1, ...list.map((b) => Math.abs(b.selected.improvement || 0)));
-  const isVisual = state.p2TableMode !== "numeric";
+  const maxS = Math.max(1, ...allBehs.map((b) => b.S));
 
-  const rowsHtml = list.map((b) => {
-    const isSelected = b.behavior_idx === state.selectedBehaviorIdx;
-    const isChecked = state.checkedBehaviorIndices.has(b.behavior_idx);
-    const objChips = (b.objects_involved || [])
-      .map((o) => `<span class="obj-chip">${o}</span>`)
-      .join("");
+  tbody.innerHTML = filtered
+    .map((b) => {
+      const isSel = b.behavior_idx === state.selectedBehaviorIdx;
+      const isChk = state.checkedBehaviorIndices.has(b.behavior_idx);
+      const sBarW = Math.min(100, Math.max(5, Math.round((100 * b.S) / maxS)));
+      const zBadge =
+        b.zone === "low"
+          ? `<span class="band-val low">🟢 Veloce</span>`
+          : b.zone === "high"
+          ? `<span class="band-val high">🔴 Lento</span>`
+          : `<span class="band-val mid">🟡 Medio</span>`;
 
-    const sCell = isVisual
-      ? renderVisualSupportCell(b, zones)
-      : renderMetricCellForZones(b, "S", zones, false);
+      const objs = (b.objects_involved || []).map((o) => `<span class="obj-chip">${o}</span>`).join("");
 
-    const tcCell = isVisual
-      ? `<strong>${formatKpi(b.selected.TC)}</strong>`
-      : renderMetricCellForZones(b, "TC", zones, true);
+      const imp = b.improvement;
+      const impHtml =
+        imp > 0
+          ? `<span class="pos-imp">⚡ Velocizza (+${formatTC(imp)})</span>`
+          : imp < 0
+          ? `<span class="neg-imp">🐢 Rallenta (${formatTC(imp)})</span>`
+          : `<span class="muted-text">Neutro</span>`;
 
-    const tcCompCell = isVisual
-      ? `<span class="muted-text">${formatKpi(b.selected.TC_comp)}</span>`
-      : renderMetricCellForZones(b, "TC_comp", zones, true);
+      return `<tr class="${isSel ? "selected-row" : ""}" data-bidx="${b.behavior_idx}">
+        <td style="text-align:center;" class="chk-cell">
+          <input type="checkbox" class="beh-chk" data-bidx="${b.behavior_idx}" ${isChk ? "checked" : ""} />
+        </td>
+        <td><span class="beh-id-badge">${b.id}</span></td>
+        <td>
+          <div style="font-weight:700;color:var(--text-main);">${b.short_flow}</div>
+          <div style="margin-top:3px;">${zBadge} ${objs}</div>
+        </td>
+        <td>
+          <div class="supp-bar-wrap">
+            <div style="display:flex;justify-content:space-between;font-size:12px;">
+              <strong>${b.S} PE</strong>
+              <span class="muted-text">${b.support_pct}%</span>
+            </div>
+            <div class="supp-bar-track"><div class="supp-bar-fill" style="width:${sBarW}%;"></div></div>
+          </div>
+        </td>
+        <td style="font-weight:700;">${formatTC(b.TC)}</td>
+        <td class="muted-text">${formatTC(b.TC_comp)}</td>
+        <td>${impHtml}</td>
+        <td style="text-align:center;">
+          <button class="btn btn-xs btn-primary">🔍 Vedi Grafo</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
 
-    const impCell = isVisual
-      ? renderVisualImpactCell(b, maxAbsImp)
-      : renderMetricCellForZones(b, "improvement", zones, true);
-
-    return `<tr class="${isSelected ? "selected-row" : ""}" data-bidx="${b.behavior_idx}">
-      <td style="text-align:center;" class="chk-cell">
-        <input type="checkbox" class="beh-compare-chk" data-bidx="${b.behavior_idx}" ${isChecked ? "checked" : ""} />
-      </td>
-      <td><span class="beh-id-badge">${b.id}</span></td>
-      <td>
-        <span class="flow-preview" style="margin-left:0;font-weight:600;color:var(--text-main);">${b.short_flow}</span>
-      </td>
-      <td>${objChips || "-"}</td>
-      <td class="metric-cell">${sCell}</td>
-      <td class="metric-cell">${tcCell}</td>
-      <td class="metric-cell">${tcCompCell}</td>
-      <td class="metric-cell">${impCell}</td>
-      <td style="text-align:center;">
-        <button class="btn btn-xs btn-primary btn-inspect-beh" data-bidx="${b.behavior_idx}">🔍 Rete</button>
-      </td>
-    </tr>`;
-  });
-
-  tbody.innerHTML = rowsHtml.join("");
-
-  // Populate quick-jump behavior dropdown on Page 3
-  const jumpSel = document.getElementById("select-jump-behavior");
-  if (jumpSel) {
-    jumpSel.innerHTML = list
-      .map(
-        (b) =>
-          `<option value="${b.behavior_idx}" ${b.behavior_idx === state.selectedBehaviorIdx ? "selected" : ""}>${b.id} — ${b.short_flow} (S=${b.global.S})</option>`
-      )
-      .join("");
-  }
-
-  // Row click handler (loads single behavior inspection and opens Page 3)
   tbody.querySelectorAll("tr").forEach((tr) => {
     tr.addEventListener("click", (e) => {
-      if (e.target.classList.contains("beh-compare-chk") || e.target.closest(".chk-cell")) {
-        return;
-      }
+      if (e.target.classList.contains("beh-chk") || e.target.closest(".chk-cell")) return;
       const bIdx = Number(tr.dataset.bidx);
-      state.selectedBehaviorIdx = bIdx;
-      tbody.querySelectorAll("tr").forEach((r) => r.classList.remove("selected-row"));
-      tr.classList.add("selected-row");
-      loadBehaviorDetail(bIdx);
-      switchToPage("page-3");
+      openBehaviorPopup(bIdx, true);
     });
   });
 
-  // Checkbox handler for comparison
-  tbody.querySelectorAll(".beh-compare-chk").forEach((chk) => {
+  tbody.querySelectorAll(".beh-chk").forEach((chk) => {
     chk.addEventListener("change", () => {
       const bIdx = Number(chk.dataset.bidx);
-      if (chk.checked) {
-        state.checkedBehaviorIndices.add(bIdx);
-      } else {
-        state.checkedBehaviorIndices.delete(bIdx);
-      }
-      updateCompareButtonState();
+      if (chk.checked) state.checkedBehaviorIndices.add(bIdx);
+      else state.checkedBehaviorIndices.delete(bIdx);
+      updateCompareBtn();
     });
   });
 }
 
-function updateCompareButtonState() {
-  const count = state.checkedBehaviorIndices.size;
-  const countEl = document.getElementById("compare-count");
-  if (countEl) countEl.textContent = count;
-  const btnComp = document.getElementById("btn-compare-selected");
-  if (btnComp) btnComp.disabled = count < 2;
-
-  // Se ci troviamo nella pagina 4, aggiorna in tempo reale lo stato
-  const navSelect = document.getElementById("nav-page-select");
-  if (navSelect && navSelect.value === "page-4") {
-    updateComparePageView();
-  }
+function updateCompareBtn() {
+  const cnt = state.checkedBehaviorIndices.size;
+  document.getElementById("compare-count").textContent = cnt;
+  document.getElementById("btn-open-compare").disabled = cnt < 2;
 }
 
 // ============================================================================
-// PHASE 3.1: SINGLE BEHAVIOR INSPECTION (Clean & Focused Layout as in Mockup p.4)
+// POP-UP MODAL: EXPLICIT DIRECT BEHAVIOR GRAPH & KPIs (Synced with History)
 // ============================================================================
-async function loadBehaviorDetail(behaviorIdx) {
-  const params = buildFilterQueryParams();
-  const res = await fetch(`/api/phase3/behavior/${state.cfgIdx}/${behaviorIdx}?${params.toString()}`);
+async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
+  state.selectedBehaviorIdx = behaviorIdx;
+  state.popupBehaviorIdx = behaviorIdx;
+
+  const modal = document.getElementById("behavior-popup-modal");
+  modal.classList.remove("hidden");
+
+  // Highlight selected behavior in tables
+  renderBehaviorsTable();
+  loadSituationTable();
+
+  const res = await fetch(`/api/phase3/behavior/${state.cfgIdx}/${behaviorIdx}?kpi=TC&threshold_pct=5`);
   if (!res.ok) return;
   const data = await res.json();
   if (data.status !== "ok") return;
 
-  state.lastDetailData = data;
-  const kpiShort = data.kpi?.key || state.kpiKey;
-
-  const titleEl = document.getElementById("detail-title");
-  if (titleEl) titleEl.textContent = `${data.id} (${data.name}) — ${data.description.short_name}`;
-  const badgeIdEl = document.getElementById("det-badge-id");
-  if (badgeIdEl) badgeIdEl.textContent = data.id;
-  const oldLblIdEl = document.getElementById("det-lbl-id");
-  if (oldLblIdEl) oldLblIdEl.textContent = data.id;
-  const subEl = document.getElementById("detail-subtitle");
-  if (subEl) subEl.textContent = `${data.description.short_name} (${data.classification})`;
-
-  document.querySelectorAll(".det-b-ref").forEach((el) => {
-    el.textContent = data.id;
-  });
-
-  // Dynamic KPI labels in the 4 boxes so they reflect whichever KPI is selected (TC, C, S, N_EV...)
-  const lblMeanKpi = document.getElementById("det-lbl-mean-kpi");
-  if (lblMeanKpi) lblMeanKpi.textContent = `Mean ${kpiShort}`;
-  const lblWithoutKpi = document.getElementById("det-lbl-without-kpi");
-  if (lblWithoutKpi) lblWithoutKpi.textContent = `${kpiShort} w/out ${data.id}`;
-  const lblDiffKpi = document.getElementById("det-lbl-diff-kpi");
-  if (lblDiffKpi) lblDiffKpi.innerHTML = `${kpiShort}<sub>comp</sub> - ${kpiShort}`;
-  const scatterTitle = document.getElementById("det-scatter-title");
-  if (scatterTitle) scatterTitle.textContent = `PE per ${kpiShort} (Con vs Senza ${data.id})`;
-  const ringTitle = document.getElementById("det-ring-title");
-  if (ringTitle) ringTitle.textContent = `Fasce PE (${kpiShort})`;
-
-  const sideBehInfo = document.getElementById("sidebar-selected-beh-info");
-  if (sideBehInfo) {
-    sideBehInfo.innerHTML = `Behavior ispezionato: <strong>${data.id}</strong> (${data.description.short_name})`;
-  }
-  const jumpSel = document.getElementById("select-jump-behavior");
-  if (jumpSel) {
-    jumpSel.value = String(behaviorIdx);
-  }
+  document.getElementById("insp-badge-id").textContent = data.id;
+  document.getElementById("insp-title").textContent = data.description.short_name;
+  document.getElementById("insp-subtitle").textContent =
+    `${data.classification} — ${data.description.n_activities} attività, ${data.description.n_flows} flussi di oggetti (Livello γ: ${data.description.abstraction_level})`;
+  document.querySelectorAll(".b-ref").forEach((el) => (el.textContent = data.id));
 
   const gs = data.global_stats;
-  document.getElementById("det-kpi-support").textContent = `${gs.S} PE`;
-  document.getElementById("det-kpi-support-pct").textContent = `${gs.support_pct}% del totale`;
-  document.getElementById("det-kpi-tc").textContent = formatKpi(gs.TC);
-  document.getElementById("det-kpi-tc-comp").textContent = formatKpi(gs.TC_comp);
+  document.getElementById("insp-val-s").textContent = `${gs.S} PE (${gs.support_pct}%)`;
+  document.getElementById("insp-val-tc").textContent = formatTC(gs.TC);
+  document.getElementById("insp-val-tc-comp").textContent = formatTC(gs.TC_comp);
 
-  const impEl = document.getElementById("det-kpi-imp");
-  impEl.textContent = formatKpi(gs.improvement);
-  impEl.className = "mini-kpi-val " + (gs.improvement > 0 ? "pos-imp" : gs.improvement < 0 ? "neg-imp" : "");
-  document.getElementById("det-kpi-imp-tag").textContent =
-    gs.improvement > 0
-      ? `⚡ Riduce ${kpiShort}`
-      : gs.improvement < 0
-      ? `🔺 Aumenta ${kpiShort}`
-      : "Impatto neutro";
+  const impEl = document.getElementById("insp-val-imp");
+  impEl.textContent = (gs.improvement > 0 ? "+" : "") + formatTC(gs.improvement);
+  impEl.className = "insp-kpi-val " + (gs.improvement > 0 ? "pos-imp" : gs.improvement < 0 ? "neg-imp" : "");
 
-  renderDetailScatterChart(data);
-  renderDetailPieChart(data);
-  renderDetailGraph(data);
-  renderParametricSheet(data);
-}
+  // Render Direct Explicit Graph inside the popup
+  const container = document.getElementById("insp-cy");
+  if (state.inspCy) state.inspCy.destroy();
+  state.inspCy = renderExplicitDagCytoscape(container, data.dag);
 
-function renderDetailScatterChart(data) {
-  const ctx = document.getElementById("detail-scatter-chart").getContext("2d");
-  if (state.scatterChart) {
-    state.scatterChart.destroy();
-  }
+  setTimeout(() => {
+    if (state.inspCy) {
+      state.inspCy.resize();
+      state.inspCy.fit(undefined, 24);
+    }
+  }, 60);
 
-  state.scatterChart = new Chart(ctx, {
-    type: "scatter",
-    data: {
-      datasets: [
-        {
-          label: `Con ${data.id}`,
-          data: data.scatter.with_behavior,
-          backgroundColor: "rgba(37, 99, 235, 0.8)",
-          pointRadius: 3,
-        },
-        {
-          label: `Senza ${data.id}`,
-          data: data.scatter.without_behavior,
-          backgroundColor: "rgba(148, 163, 184, 0.35)",
-          pointRadius: 2,
-        },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { position: "top", labels: { boxWidth: 8, font: { size: 10 }, padding: 6 } },
-        tooltip: {
-          callbacks: {
-            label: (ctxItem) => {
-              const raw = ctxItem.raw;
-              return `${raw.pe_id}: ${formatKpi(raw.y)}`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: {
-          display: false,
-        },
-        y: {
-          ticks: {
-            maxTicksLimit: 5,
-            font: { size: 9 },
-            callback: (v) => formatKpi(v),
-          },
-        },
-      },
-    },
-  });
-}
-
-function renderDetailPieChart(data) {
-  const ctx = document.getElementById("detail-pie-chart").getContext("2d");
-  if (state.pieChart) {
-    state.pieChart.destroy();
-  }
-
-  const pz = data.pie_zones;
-  const kpiShort = data.kpi?.key || state.kpiKey;
-
-  // Compact hollow circle (Donut with thin colored border, empty inside)
-  state.pieChart = new Chart(ctx, {
-    type: "doughnut",
-    data: {
-      labels: [
-        `Sotto media (${pz.low.pct}%)`,
-        `In media (${pz.mid.pct}%)`,
-        `Sopra media (${pz.high.pct}%)`,
-      ],
-      datasets: [
-        {
-          data: [pz.low.count, pz.mid.count, pz.high.count],
-          backgroundColor: ["#22c55e", "#eab308", "#ef4444"],
-          borderColor: "#ffffff",
-          borderWidth: 2,
-          hoverOffset: 3,
-        },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: "76%", // Empty center with thin colored ring border
-      plugins: {
-        legend: { display: false },
-        tooltip: { enabled: true },
-      },
-    },
-  });
-
-  // Render clean compact percentages next to the hollow ring
-  const legEl = document.getElementById("det-ring-legend");
-  if (legEl) {
-    legEl.innerHTML = `
-      <div><span class="zone-tag-dot dot-low"></span>Sotto media: <strong>${pz.low.pct}%</strong> <small>(${pz.low.count})</small></div>
-      <div><span class="zone-tag-dot dot-mid"></span>In media: <strong>${pz.mid.pct}%</strong> <small>(${pz.mid.count})</small></div>
-      <div><span class="zone-tag-dot dot-high"></span>Sopra media: <strong>${pz.high.pct}%</strong> <small>(${pz.high.count})</small></div>
-    `;
-  }
-}
-
-function openChartZoomModal(mode) {
-  if (!state.lastDetailData) return;
-  const data = state.lastDetailData;
-  const kpiShort = data.kpi?.key || state.kpiKey;
-  const pz = data.pie_zones;
-
-  const modal = document.getElementById("chart-zoom-modal");
-  const titleEl = document.getElementById("zoom-modal-title");
-  const detailsEl = document.getElementById("zoom-modal-details");
-  const chartBoxEl = document.getElementById("zoom-chart-box");
-  const sheetEl = document.getElementById("detail-parametric-sheet");
-
-  if (state.zoomModalChart) {
-    state.zoomModalChart.destroy();
-    state.zoomModalChart = null;
-  }
-
-  modal.classList.remove("hidden");
-
-  if (mode === "sheet") {
-    titleEl.textContent = `Scheda Descrittiva — ${data.id} (${data.description.short_name})`;
-    chartBoxEl?.classList.add("hidden");
-    detailsEl?.classList.add("hidden");
-    sheetEl?.classList.remove("hidden");
-    return;
-  }
-
-  // Otherwise show chart box and hide textual sheet
-  chartBoxEl?.classList.remove("hidden");
-  detailsEl?.classList.remove("hidden");
-  sheetEl?.classList.add("hidden");
-
-  const ctx = document.getElementById("zoom-modal-canvas").getContext("2d");
-
-  if (mode === "ring") {
-    titleEl.textContent = `Ripartizione PE di ${data.id} per fasce di ${kpiShort}`;
-    state.zoomModalChart = new Chart(ctx, {
-      type: "doughnut",
-      data: {
-        labels: [
-          `${kpiShort} sotto media (${pz.low.pct}% — ${pz.low.count} PE)`,
-          `${kpiShort} in media (${pz.mid.pct}% — ${pz.mid.count} PE)`,
-          `${kpiShort} sopra media (${pz.high.pct}% — ${pz.high.count} PE)`,
-        ],
-        datasets: [
-          {
-            data: [pz.low.count, pz.mid.count, pz.high.count],
-            backgroundColor: ["#22c55e", "#eab308", "#ef4444"],
-            borderColor: "#ffffff",
-            borderWidth: 3,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: "72%",
-        plugins: {
-          legend: { position: "bottom", labels: { font: { size: 13 }, padding: 16 } },
-        },
-      },
-    });
-    detailsEl.innerHTML = `
-      <div style="display:flex;justify-content:space-around;text-align:center;padding-top:8px;">
-        <span class="band-val low">Sotto media: ${pz.low.count} PE (${pz.low.pct}%)</span>
-        <span class="band-val mid">In media: ${pz.mid.count} PE (${pz.mid.pct}%)</span>
-        <span class="band-val high">Sopra media: ${pz.high.count} PE (${pz.high.pct}%)</span>
-      </div>
-    `;
+  // Render step-by-step plain-language flow explanation
+  const stepsEl = document.getElementById("insp-steps-explanation");
+  const rels = data.description.edge_relations || [];
+  if (rels.length === 0) {
+    stepsEl.innerHTML = `<div>• <strong>Attività singola:</strong> ${data.description.activity_sequence.join(", ")}</div>`;
   } else {
-    titleEl.textContent = `Distribuzione PE per ${kpiShort} — Con ${data.id} vs Senza ${data.id}`;
-    state.zoomModalChart = new Chart(ctx, {
-      type: "scatter",
-      data: {
-        datasets: [
-          {
-            label: `Con ${data.id} (Media: ${formatKpi(data.global_stats.TC)})`,
-            data: data.scatter.with_behavior,
-            backgroundColor: "rgba(37, 99, 235, 0.85)",
-            pointRadius: 5,
-          },
-          {
-            label: `Senza ${data.id} (Media: ${formatKpi(data.global_stats.TC_comp)})`,
-            data: data.scatter.without_behavior,
-            backgroundColor: "rgba(148, 163, 184, 0.5)",
-            pointRadius: 4,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: "top", labels: { font: { size: 12 } } },
-          tooltip: {
-            callbacks: {
-              label: (ctxItem) => {
-                const raw = ctxItem.raw;
-                return `${raw.pe_id}: ${formatKpi(raw.y)} (Costo: ${formatKpi(raw.cost, "C")})`;
-              },
-            },
-          },
-        },
-        scales: {
-          x: { title: { display: true, text: "Indice Process Execution (PE)" } },
-          y: {
-            title: { display: true, text: data.kpi.label },
-            ticks: { callback: (v) => formatKpi(v) },
-          },
-        },
-      },
-    });
-    detailsEl.innerHTML = "";
+    stepsEl.innerHTML =
+      `<div><strong>Passaggi del Behavior (${data.id}):</strong></div>` +
+      rels
+        .slice(0, 5)
+        .map((r, idx) => {
+          const cardDesc = r.cardinality.includes("*") ? "più oggetti (*)" : "singolo oggetto (1 ➔ 1)";
+          return `<div>${idx + 1}. Da <strong>${r.from_activity}</strong> a <strong>${r.to_activity}</strong> tramite <em>${r.object_type}</em> (${cardDesc})</div>`;
+        })
+        .join("");
+  }
+
+  renderMiniDonut(data);
+
+  if (recordHistory) {
+    pushAppHistory();
   }
 }
 
-function buildCytoscapeStylesheet(mode, highlightShared = [], highlightExclusive = []) {
-  const sharedSet = new Set(highlightShared);
-  const exclSet = new Set(highlightExclusive);
+function closeBehaviorPopup(recordHistory = true) {
+  const wasOpen = state.popupBehaviorIdx !== null;
+  state.popupBehaviorIdx = null;
+  document.getElementById("behavior-popup-modal")?.classList.add("hidden");
+  if (wasOpen && recordHistory) {
+    pushAppHistory();
+  }
+}
+
+function buildExplicitDagStylesheet(sharedActs = [], exclActs = []) {
+  const sharedSet = new Set(sharedActs);
+  const exclSet = new Set(exclActs);
 
   return [
     {
       selector: "node",
       style: {
+        shape: "round-rectangle",
         label: "data(label)",
         "text-valign": "center",
         "text-halign": "center",
-        "font-size": "11px",
-        "font-weight": "bold",
         "text-wrap": "wrap",
-        "text-max-width": "130px",
+        "text-max-width": "185px",
+        "font-size": "11.5px",
+        "font-weight": "bold",
         color: "#0f172a",
-      },
-    },
-    // Petri Net Transition (Activity rectangle)
-    {
-      selector: 'node[node_type = "transition"], node[node_type = "activity"]',
-      style: {
-        shape: "round-rectangle",
-        width: (ele) => Math.max(88, Math.min(180, String(ele.data("label") || "").length * 6.8 + 22)),
-        height: (ele) => (String(ele.data("label") || "").length > 22 ? 46 : 34),
-        padding: "8px",
+        width: (ele) => {
+          const lines = String(ele.data("label") || "").split("\n");
+          const maxLen = Math.max(...lines.map((l) => l.length), 12);
+          return Math.max(135, Math.min(225, maxLen * 6.8 + 26));
+        },
+        height: (ele) => (String(ele.data("label") || "").includes("\n") ? 56 : 40),
         "background-color": (ele) => {
-          const act = ele.data("activity") || ele.data("label");
+          const act = ele.data("activity");
           if (exclSet.has(act)) return "#fef3c7";
           if (sharedSet.has(act)) return "#dcfce7";
           return "#eff6ff";
         },
-        "border-width": 2,
+        "border-width": 2.5,
         "border-color": (ele) => {
-          const act = ele.data("activity") || ele.data("label");
+          const act = ele.data("activity");
           if (exclSet.has(act)) return "#d97706";
           if (sharedSet.has(act)) return "#16a34a";
-          return "#1d4ed8";
+          return "#2563eb";
         },
-      },
-    },
-    // Petri Net Place (Circle colored by Object Type)
-    {
-      selector: 'node[node_type = "place"], node[node_type = "place_start"], node[node_type = "place_end"]',
-      style: {
-        shape: "ellipse",
-        width: 34,
-        height: 34,
-        "font-size": "9.5px",
-        "text-valign": "bottom",
-        "text-margin-y": 4,
-        "background-color": (ele) => getObjectColor(ele.data("object_type")).bg,
-        "border-width": (ele) => (ele.data("node_type") === "place" ? 2 : 2.5),
-        "border-style": (ele) => (ele.data("node_type") === "place" ? "solid" : "dashed"),
-        "border-color": (ele) => getObjectColor(ele.data("object_type")).border,
       },
     },
     {
       selector: "edge",
       style: {
         "curve-style": "bezier",
+        "control-point-step-size": 52,
         "target-arrow-shape": "triangle",
-        "arrow-scale": 0.9,
+        "arrow-scale": 1.1,
         label: "data(label)",
-        "font-size": "9.5px",
+        "font-size": "11px",
         "font-weight": "bold",
-        color: "#334155",
+        color: "#0f172a",
         "text-background-color": "#ffffff",
-        "text-background-opacity": 0.85,
-        "text-background-padding": "2px",
-        width: (ele) => (ele.data("variable_arc") || (ele.data("cardinality") || "").includes("*") ? 3.2 : 1.8),
+        "text-background-opacity": 0.96,
+        "text-background-padding": "4px",
+        "text-border-color": "#cbd5e1",
+        "text-border-width": 1,
+        "text-border-opacity": 0.9,
+        width: (ele) => (ele.data("variable_arc") ? 3.5 : 2.2),
         "line-color": (ele) => getObjectColor(ele.data("object_type")).border,
         "target-arrow-color": (ele) => getObjectColor(ele.data("object_type")).border,
       },
@@ -1346,143 +761,119 @@ function buildCytoscapeStylesheet(mode, highlightShared = [], highlightExclusive
   ];
 }
 
-function renderCytoscapeInstance(container, graphData, mode, sharedActs = [], exclActs = []) {
-  const elements = [...(graphData.nodes || []), ...(graphData.edges || [])];
+function attachZoomToolbar(wrapperEl, cy) {
+  if (!wrapperEl) return;
+  const old = wrapperEl.querySelector(".cy-zoom-toolbar");
+  if (old) old.remove();
+
+  const bar = document.createElement("div");
+  bar.className = "cy-zoom-toolbar";
+  bar.innerHTML = `
+    <button type="button" class="btn btn-xs" data-act="in" title="Ingrandisci Grafo">➕</button>
+    <button type="button" class="btn btn-xs" data-act="out" title="Rimpicciolisci Grafo">➖</button>
+    <button type="button" class="btn btn-xs btn-primary" data-act="fit" title="Ricentra e adatta tutto il Grafo">🎯 Ricentra</button>
+  `;
+  wrapperEl.style.position = "relative";
+  wrapperEl.appendChild(bar);
+
+  bar.querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const act = btn.dataset.act;
+      const w = cy.width() / 2;
+      const h = cy.height() / 2;
+      if (act === "in") {
+        cy.zoom({ level: Math.min(cy.maxZoom(), cy.zoom() * 1.25), renderedPosition: { x: w, y: h } });
+      } else if (act === "out") {
+        cy.zoom({ level: Math.max(cy.minZoom(), cy.zoom() / 1.25), renderedPosition: { x: w, y: h } });
+      } else {
+        cy.fit(undefined, 28);
+      }
+    });
+  });
+}
+
+function renderExplicitDagCytoscape(container, dagData, sharedActs = [], exclActs = []) {
+  const elements = [...(dagData.nodes || []), ...(dagData.edges || [])];
   const cy = cytoscape({
     container,
     elements,
-    style: buildCytoscapeStylesheet(mode, sharedActs, exclActs),
+    style: buildExplicitDagStylesheet(sharedActs, exclActs),
+    userZoomingEnabled: false, // Prevents mouse wheel scroll from accidentally zooming the graph away!
+    userPanningEnabled: true,
+    minZoom: 0.35,
+    maxZoom: 2.2,
     layout: {
       name: window.cytoscapeDagre ? "dagre" : "breadthfirst",
       rankDir: "LR",
-      nodeSep: 40,
-      rankSep: 55,
-      padding: 24,
+      nodeSep: 70,
+      rankSep: 185, // Wide horizontal gap between nodes so edge labels never get covered!
+      edgeSep: 35,
+      padding: 28,
     },
   });
+
+  attachZoomToolbar(container.parentElement || container, cy);
   return cy;
 }
 
-function renderDetailGraph(data) {
-  const container = document.getElementById("detail-cy");
-  if (state.detailCy) {
-    state.detailCy.destroy();
-  }
-  const graphData = state.detailGraphMode === "ocpn" ? data.ocpn : data.dag;
-  state.detailCy = renderCytoscapeInstance(container, graphData, state.detailGraphMode);
-}
+function renderMiniDonut(data) {
+  const ctx = document.getElementById("detail-pie-chart").getContext("2d");
+  if (state.pieChart) state.pieChart.destroy();
+  const pz = data.pie_zones;
 
-function renderParametricSheet(data) {
-  const sheet = document.getElementById("detail-parametric-sheet");
-  const desc = data.description;
-  const gs = data.global_stats;
+  state.pieChart = new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels: ["TC Basso", "TC Medio", "TC Alto"],
+      datasets: [
+        {
+          data: [pz.low.count, pz.mid.count, pz.high.count],
+          backgroundColor: ["#22c55e", "#eab308", "#ef4444"],
+          borderColor: "#ffffff",
+          borderWidth: 2,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "74%",
+      plugins: { legend: { display: false } },
+    },
+  });
 
-  const seqText = desc.activity_sequence.join(" ➔ ") || "-";
-  const loopText =
-    desc.has_cycle || desc.repeated_activities.length > 0
-      ? `⚠️ Rilevata ripetizione/loop su: ${desc.repeated_activities.join(", ") || "ciclo nel grafo"}`
-      : "Nessuna rilavorazione / Flusso lineare aciclico";
-
-  const objList = desc.objects_involved
-    .map((o) => `<strong>${o.type}</strong> [${o.cardinalities.join(", ")}]`)
-    .join(", ");
-
-  const relList = desc.edge_relations
-    .slice(0, 5)
-    .map((r) => `${r.from_activity} ➔ ${r.to_activity} (<em>${r.object_type}: ${r.cardinality}</em>)`)
-    .join(" | ");
-
-  sheet.innerHTML = `
-    <div class="sheet-block">
-      <h4>1. Profilo Statistico (${data.id})</h4>
-      <ul>
-        <li>• <strong>Frequenza Assoluta:</strong> ${gs.S} Process Executions rilevate</li>
-        <li>• <strong>Quota sul Totale:</strong> ${gs.support_pct}% sul volume complessivo</li>
-        <li>• <strong>Classificazione:</strong> ${data.classification}</li>
-      </ul>
-    </div>
-    <div class="sheet-block">
-      <h4>2. Flusso delle Attività (Topologia)</h4>
-      <ul>
-        <li>• <strong>Sequenza Attività:</strong> ${seqText}</li>
-        <li>• <strong>Rilavorazioni / Loop:</strong> ${loopText}</li>
-      </ul>
-    </div>
-    <div class="sheet-block">
-      <h4>3. Entità Coinvolte &amp; Cardinalità</h4>
-      <ul>
-        <li>• <strong>Classi di Oggetto:</strong> ${objList || "-"}</li>
-        <li>• <strong>Relazioni / Archi:</strong> ${relList || "-"}</li>
-      </ul>
-    </div>
-    <div class="sheet-block">
-      <h4>4. Livello di Astrazione Attivo (&gamma;)</h4>
-      <ul>
-        <li>• <strong>Funzione &gamma;:</strong> ${desc.abstraction_level}</li>
-        <li>• <strong>Dimensione Sotto-Grafo:</strong> ${desc.n_activities} attività, ${desc.n_flows} flussi oggetto</li>
-      </ul>
-    </div>
+  document.getElementById("det-ring-legend").innerHTML = `
+    <div>🟢 TC Basso: <strong>${pz.low.pct}%</strong> (${pz.low.count})</div>
+    <div>🟡 TC Medio: <strong>${pz.mid.pct}%</strong> (${pz.mid.count})</div>
+    <div>🔴 TC Alto: <strong>${pz.high.pct}%</strong> (${pz.high.count})</div>
   `;
 }
 
 // ============================================================================
-// PHASE 4: SIDE-BY-SIDE BEHAVIOR COMPARISON (Pagina 4 Dedicata)
+// SIDE-BY-SIDE COMPARISON OF BEHAVIORS (Direct Explicit DAGs)
 // ============================================================================
-function updateComparePageView() {
-  const emptyBox = document.getElementById("compare-empty-state");
-  const contentBox = document.getElementById("compare-content-container");
-  const count = state.checkedBehaviorIndices.size;
-
-  if (count < 2) {
-    if (emptyBox) emptyBox.classList.remove("hidden");
-    if (contentBox) contentBox.classList.add("hidden");
-  } else {
-    if (emptyBox) emptyBox.classList.add("hidden");
-    if (contentBox) contentBox.classList.remove("hidden");
-    runBehaviorComparison();
-  }
-}
-
 async function runBehaviorComparison() {
   const ids = Array.from(state.checkedBehaviorIndices);
-  if (ids.length < 2) {
-    updateComparePageView();
-    return;
-  }
+  if (ids.length < 2) return;
 
-  const params = buildFilterQueryParams();
-  params.set("ids", ids.join(","));
-
-  const res = await fetch(`/api/phase3/compare?${params.toString()}`);
+  const res = await fetch(`/api/phase3/compare?cfg_idx=${state.cfgIdx}&kpi=TC&ids=${ids.join(",")}`);
   const data = await res.json();
   if (data.status !== "ok") return;
 
-  const panel = document.getElementById("compare-content-container");
-  if (panel) panel.classList.remove("hidden");
-  const emptyBox = document.getElementById("compare-empty-state");
-  if (emptyBox) emptyBox.classList.add("hidden");
+  const panel = document.getElementById("compare-inline-panel");
+  panel.classList.remove("hidden");
 
   const ov = data.overlap;
-  const banner = document.getElementById("compare-overlap-banner");
-  if (banner) {
-    banner.innerHTML = `
-      <div>
-        <strong>Analisi Sovrapposizione Strutturale &amp; Esecuzioni:</strong>
-        Attività condivise (in verde): <strong>${ov.shared_activities.join(", ") || "Nessuna"}</strong>
-      </div>
-      <div>
-        Co-occorrenza nelle stesse PE: <strong>${ov.pe_co_occurrence_count} PE</strong>
-        (Indice di Jaccard: <strong>${ov.pe_jaccard_pct}%</strong> su ${ov.pe_union_count} PE totali coinvolte)
-      </div>
-    `;
-  }
+  document.getElementById("compare-overlap-banner").innerHTML = `
+    <div><strong>Attività in Comune (in verde):</strong> ${ov.shared_activities.join(", ") || "Nessuna"}</div>
+    <div><strong>Esecuzioni (PE) con entrambi i Behaviors:</strong> ${ov.pe_co_occurrence_count} PE (Sovrapposizione Jaccard: ${ov.pe_jaccard_pct}%)</div>
+  `;
 
-  // Destroy previous compare cytoscape instances
   state.compareCyList.forEach((cy) => cy.destroy());
   state.compareCyList = [];
 
   const grid = document.getElementById("compare-grid");
-  if (!grid) return;
   grid.innerHTML = data.items
     .map(
       (item, idx) => `
@@ -1492,274 +883,700 @@ async function runBehaviorComparison() {
             <span class="beh-id-badge">${item.id}</span>
             <strong style="margin-left:6px;">${item.description.short_name}</strong>
           </div>
-          <span class="muted-text">S = ${item.global_stats.S} (${item.global_stats.support_pct}%) | ${state.kpiKey} = ${formatKpi(item.global_stats.TC)}</span>
+          <span>Supporto: <strong>${item.global_stats.S} PE</strong> | TC: <strong>${formatTC(item.global_stats.TC)}</strong></span>
         </div>
-        <div class="compare-cy-box" id="compare-cy-${idx}"></div>
+        <div class="compare-cy-box" id="cmp-cy-${idx}"></div>
         <div class="compare-item-meta">
-          <div><strong>Attività Esclusive (in giallo):</strong> ${item.comparison_highlights.exclusive_activities.join(", ") || "Nessuna (sotto-insieme)"}</div>
-          <div><strong>Ripartizione Fasce PE:</strong>
-            <span class="band-val low">Sotto media: ${item.pie_zones.low.pct}% (${item.pie_zones.low.count})</span>
-            <span class="band-val mid">In media: ${item.pie_zones.mid.pct}% (${item.pie_zones.mid.count})</span>
-            <span class="band-val high">Sopra media: ${item.pie_zones.high.pct}% (${item.pie_zones.high.count})</span>
-          </div>
-          <div><strong>Impatto (${state.kpiKey}<sub>comp</sub> - ${state.kpiKey}):</strong>
-            <span class="${item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"}">${formatKpi(item.global_stats.improvement)}</span>
-          </div>
+          <div><strong>Attività Esclusive (in giallo):</strong> ${item.comparison_highlights.exclusive_activities.join(", ") || "Nessuna"}</div>
+          <div><strong>Impatto su TC:</strong> <span class="${item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"}">${formatTC(item.global_stats.improvement)}</span></div>
         </div>
-      </div>
-    `
+      </div>`
     )
     .join("");
 
   data.items.forEach((item, idx) => {
-    const box = document.getElementById(`compare-cy-${idx}`);
-    if (!box) return;
-    const graphData = state.detailGraphMode === "ocpn" ? item.ocpn : item.dag;
-    const cy = renderCytoscapeInstance(
+    const box = document.getElementById(`cmp-cy-${idx}`);
+    const cy = renderExplicitDagCytoscape(
       box,
-      graphData,
-      state.detailGraphMode,
+      item.dag,
       item.comparison_highlights.shared_activities,
       item.comparison_highlights.exclusive_activities
     );
     state.compareCyList.push(cy);
   });
 
-  setTimeout(() => {
-    state.compareCyList.forEach((cy) => {
-      cy.resize();
-      cy.fit(undefined, 24);
-    });
-  }, 80);
+  panel.scrollIntoView({ behavior: "smooth" });
 }
 
 // ============================================================================
-// UI EVENT BINDINGS
+// PAGE 3: PURELY VISUAL BEHAVIOR ANALYSIS (Focal Ego-Network + 4-Quadrant Bubble Map)
 // ============================================================================
-function toggleZoneSelection(zoneKey) {
-  const idx = state.activeZones.indexOf(zoneKey);
-  if (idx >= 0) {
-    if (state.activeZones.length > 1) {
-      state.activeZones.splice(idx, 1);
-    }
-  } else {
-    state.activeZones.push(zoneKey);
+async function loadVisualBehaviorAnalysis() {
+  const url = `/api/behavior-visual-analysis?cfg_idx=${state.cfgIdx}&min_jaccard=${state.minJaccard}&threshold_pct=${state.behThresholdPct}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (data.status !== "ok") return;
+
+  state.visualData = data;
+
+  // Choose initial focal behavior if not set or out of range
+  const behs = data.behaviors || [];
+  if (
+    state.focalBehaviorIdx === null ||
+    !behs.some((b) => b.behavior_idx === state.focalBehaviorIdx)
+  ) {
+    state.focalBehaviorIdx =
+      data.default_focal_idx !== undefined ? data.default_focal_idx : 0;
   }
-  const order = ["low", "mid", "high"];
-  state.activeZones.sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  syncZonePillsUI();
-  state.peOffset = 0;
-  refreshAllViews();
+
+  // Populate Focal Behavior dropdown selector (sorted with bottlenecks first)
+  const selFocal = document.getElementById("select-focal-beh");
+  if (selFocal) {
+    const zOrder = { high: 0, low: 1, mid: 2 };
+    const sortedBehs = [...behs].sort(
+      (a, b) => (zOrder[a.zone] ?? 9) - (zOrder[b.zone] ?? 9) || b.S - a.S
+    );
+    selFocal.innerHTML = sortedBehs
+      .map((b) => {
+        const icon = b.zone === "high" ? "🔴" : b.zone === "low" ? "🟢" : "🟡";
+        return `<option value="${b.behavior_idx}" ${
+          b.behavior_idx === state.focalBehaviorIdx ? "selected" : ""
+        }>${icon} ${b.id} — ${b.short_flow} (TC: ${formatTC(b.TC)})</option>`;
+      })
+      .join("");
+  }
+
+  renderBehaviorNetworkGraph(data);
+  renderQuadrantBubbleChart(data);
 }
 
-function syncZonePillsUI() {
-  ["low", "mid", "high"].forEach((z) => {
-    const pill = document.getElementById(`pill-zone-${z}`);
-    if (state.activeZones.includes(z)) {
-      pill.classList.add("active");
+function setFocalBehavior(bIdx) {
+  state.focalBehaviorIdx = bIdx;
+  const selFocal = document.getElementById("select-focal-beh");
+  if (selFocal) selFocal.value = String(bIdx);
+  if (state.visualData) {
+    renderBehaviorNetworkGraph(state.visualData);
+    renderQuadrantBubbleChart(state.visualData);
+  }
+}
+
+function renderBehaviorNetworkGraph(data) {
+  const container = document.getElementById("beh-network-cy");
+  if (!container) return;
+  if (state.netCy) state.netCy.destroy();
+
+  const behs = data.behaviors || [];
+  const centerBeh =
+    behs.find((b) => b.behavior_idx === state.focalBehaviorIdx) || behs[0];
+  if (!centerBeh) return;
+
+  const allNeighbors =
+    (data.focal_neighbors && data.focal_neighbors[String(centerBeh.behavior_idx)]) || [];
+  const topNeighbors = allNeighbors.slice(0, state.focalTopN || 5);
+
+  const elements = [];
+
+  // 1. Central Focal Node placed on the LEFT column
+  const centerTag =
+    centerBeh.zone === "high"
+      ? "🔴 COLLO DI BOTTIGLIA"
+      : centerBeh.zone === "low"
+      ? "🟢 BEHAVIOR VELOCE"
+      : "🟡 BEHAVIOR STANDARD";
+
+  const nCount = topNeighbors.length;
+  const rowStepY = 105; // Plenty of vertical space between stacked neighbor boxes
+  const totalSpanY = Math.max(0, (nCount - 1) * rowStepY);
+  const centerX = 140;
+  const neighborX = 650; // 510px horizontal center-to-center distance -> ~280px open corridor for edge labels!
+  const midY = 260;
+
+  elements.push({
+    data: {
+      id: centerBeh.id,
+      behavior_idx: centerBeh.behavior_idx,
+      is_center: true,
+      zone: centerBeh.zone,
+      short_flow: centerBeh.short_flow,
+      S: centerBeh.S,
+      TC: centerBeh.TC,
+      label: `🎯 ${centerBeh.id}\n${centerBeh.short_flow}`,
+    },
+    position: { x: centerX, y: midY },
+  });
+
+  // 2. Top Connected Neighbor Nodes stacked cleanly in the RIGHT column
+  const startY = midY - totalSpanY / 2;
+  topNeighbors.forEach((nb, idx) => {
+    const ny = startY + idx * rowStepY;
+
+    elements.push({
+      data: {
+        id: nb.neighbor_id,
+        behavior_idx: nb.neighbor_idx,
+        is_center: false,
+        zone: nb.zone,
+        short_flow: nb.short_flow,
+        S: nb.S,
+        TC: nb.TC,
+        co_pe: nb.co_pe,
+        confidence_pct: nb.confidence_pct,
+        combined_tc: nb.combined_tc,
+        label: `${nb.neighbor_id}\n${nb.short_flow}`,
+      },
+      position: { x: neighborX, y: ny },
+    });
+
+    const edgeW = Math.min(7, Math.max(2.2, 1.8 + (nb.confidence_pct / 100) * 4.5));
+    elements.push({
+      data: {
+        id: `fe_${idx}`,
+        source: centerBeh.id,
+        target: nb.neighbor_id,
+        weight: edgeW,
+        is_worse: nb.combined_tc > centerBeh.TC * 1.03,
+        label: `${nb.confidence_pct}% insieme`,
+      },
+    });
+  });
+
+  const cy = cytoscape({
+    container,
+    elements,
+    userZoomingEnabled: false,
+    userPanningEnabled: true,
+    minZoom: 0.4,
+    maxZoom: 2.0,
+    style: [
+      // Central Focal Behavior Node
+      {
+        selector: "node[?is_center]",
+        style: {
+          shape: "round-rectangle",
+          width: 210,
+          height: 56,
+          label: "data(label)",
+          "text-valign": "center",
+          "text-halign": "center",
+          "text-wrap": "wrap",
+          "text-max-width": "195px",
+          "font-size": "12px",
+          "font-weight": "bold",
+          color: "#0f172a",
+          "background-color": (ele) => {
+            const z = ele.data("zone");
+            if (z === "low") return "#bbf7d0";
+            if (z === "high") return "#fecaca";
+            return "#fef08a";
+          },
+          "border-width": 3.5,
+          "border-color": (ele) => {
+            const z = ele.data("zone");
+            if (z === "low") return "#15803d";
+            if (z === "high") return "#b91c1c";
+            return "#a16207";
+          },
+        },
+      },
+      // Surrounding Connected Neighbor Nodes
+      {
+        selector: "node[!is_center]",
+        style: {
+          shape: "round-rectangle",
+          width: 195,
+          height: 50,
+          label: "data(label)",
+          "text-valign": "center",
+          "text-halign": "center",
+          "text-wrap": "wrap",
+          "text-max-width": "182px",
+          "font-size": "11px",
+          "font-weight": "bold",
+          color: "#0f172a",
+          "background-color": (ele) => {
+            const z = ele.data("zone");
+            if (z === "low") return "#dcfce7";
+            if (z === "high") return "#fee2e2";
+            return "#fef9c3";
+          },
+          "border-width": 2.5,
+          "border-color": (ele) => {
+            const z = ele.data("zone");
+            if (z === "low") return "#16a34a";
+            if (z === "high") return "#dc2626";
+            return "#ca8a04";
+          },
+        },
+      },
+      {
+        selector: "edge",
+        style: {
+          "curve-style": "bezier",
+          "target-arrow-shape": "triangle",
+          "arrow-scale": 1.1,
+          width: "data(weight)",
+          "line-color": (ele) => (ele.data("is_worse") ? "#dc2626" : "#2563eb"),
+          "target-arrow-color": (ele) => (ele.data("is_worse") ? "#dc2626" : "#2563eb"),
+          label: "data(label)",
+          "font-size": "10.5px",
+          "font-weight": "bold",
+          "text-wrap": "wrap",
+          color: "#0f172a",
+          "text-background-color": "#ffffff",
+          "text-background-opacity": 0.94,
+          "text-background-padding": "4px",
+          "text-border-color": "#cbd5e1",
+          "text-border-width": 1,
+          "text-border-opacity": 0.9,
+        },
+      },
+    ],
+    layout: {
+      name: "preset",
+      padding: 28,
+    },
+  });
+
+  cy.fit(undefined, 28);
+  attachZoomToolbar(container.parentElement || container, cy);
+
+  const tooltip = document.getElementById("net-hover-tooltip");
+
+  cy.on("mouseover", "node", (evt) => {
+    const d = evt.target.data();
+    if (!tooltip) return;
+    if (d.is_center) {
+      tooltip.innerHTML = `
+        <div style="font-weight:800;font-size:13px;">🎯 Behavior Centrale: ${d.id}</div>
+        <div style="color:#cbd5e1;">${d.short_flow}</div>
+        <div style="margin-top:3px;">👉 <strong>Clicca su questo blocco centrale</strong> per aprire il Pop-up con il Grafo delle sue Attività</div>
+      `;
     } else {
-      pill.classList.remove("active");
+      tooltip.innerHTML = `
+        <div style="font-weight:800;font-size:13px;">🔗 Behavior Collegato: ${d.id}</div>
+        <div style="color:#cbd5e1;">Si verifica insieme a ${centerBeh.id} nel <strong>${d.confidence_pct}%</strong> dei casi (${d.co_pe} PE)</div>
+        <div style="margin-top:3px;">👉 <strong>Clicca su questo nodo</strong> per metterlo al centro del Grafo Focale!</div>
+      `;
     }
-  });
-}
-
-function switchToPage(pageId) {
-  const s1 = document.getElementById("section-phase1");
-  const s2 = document.getElementById("section-phase2");
-  const s3 = document.getElementById("section-phase3");
-  const s4 = document.getElementById("section-phase4");
-
-  if (s1) s1.classList.toggle("hidden", pageId !== "page-1");
-  if (s2) s2.classList.toggle("hidden", pageId !== "page-2");
-  if (s3) s3.classList.toggle("hidden", pageId !== "page-3");
-  if (s4) s4.classList.toggle("hidden", pageId !== "page-4");
-
-  // Sync left dropdown
-  const navSelect = document.getElementById("nav-page-select");
-  if (navSelect && navSelect.value !== pageId) {
-    navSelect.value = pageId;
-  }
-
-  // Sync left accordion buttons
-  document.querySelectorAll(".sidebar-nav-item").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.page === pageId);
+    tooltip.classList.remove("hidden");
   });
 
-  // Resize charts / Cytoscape canvases when their page becomes visible
-  setTimeout(() => {
-    if (pageId === "page-1" && state.gaussianChart) {
-      state.gaussianChart.resize();
-    } else if (pageId === "page-2") {
-      if (state.behaviorsData) {
-        renderP2ExecutiveDashboard(state.behaviorsData);
-      }
-    } else if (pageId === "page-3") {
-      if (state.lastDetailData) {
-        renderDetailScatterChart(state.lastDetailData);
-        renderDetailPieChart(state.lastDetailData);
-        renderDetailGraph(state.lastDetailData);
-      } else {
-        loadBehaviorDetail(state.selectedBehaviorIdx);
-      }
-    } else if (pageId === "page-4") {
-      updateComparePageView();
-      state.compareCyList.forEach((cy) => {
-        cy.resize();
-        cy.fit(undefined, 24);
-      });
+  cy.on("mouseout", "node", () => {
+    tooltip?.classList.add("hidden");
+  });
+
+  cy.on("tap", "node", (evt) => {
+    const d = evt.target.data();
+    if (d.is_center) {
+      // Clicking the central focal behavior opens its activity graph popup!
+      openBehaviorPopup(Number(d.behavior_idx), true);
+    } else {
+      // Clicking any neighbor shifts the focus of the star onto that neighbor!
+      setFocalBehavior(Number(d.behavior_idx));
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, 50);
+  });
+
+  state.netCy = cy;
 }
 
-function bindUIEvents() {
-  // Left Sidebar toggle button (hamburger)
-  const btnToggleSidebar = document.getElementById("btn-toggle-sidebar");
-  if (btnToggleSidebar) {
-    btnToggleSidebar.addEventListener("click", () => {
-      document.getElementById("left-sidebar").classList.toggle("collapsed");
-      setTimeout(() => {
-        if (state.gaussianChart) state.gaussianChart.resize();
-        if (state.detailCy) {
-          state.detailCy.resize();
-          state.detailCy.fit(undefined, 24);
+function renderQuadrantBubbleChart(data) {
+  const canvas = document.getElementById("beh-quadrant-chart");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (state.quadrantChart) state.quadrantChart.destroy();
+
+  const allowedZones = new Set(state.visZonesFilter);
+  const allBubbles = data.bubbles || [];
+  const bubbles = allBubbles
+    .filter((b) => allowedZones.has(b.zone))
+    .map((b) => ({ ...b, r: Math.max(6, Math.round(b.r * 0.78)) })); // Slightly tighter radii to reduce overlap
+
+  const meanTC = data.mean_tc || 0;
+  const meanS = data.mean_support || 0;
+
+  // Compute tight X-axis bounds from actual Behavior TCs so bubbles spread across the full width!
+  const allX = allBubbles.map((b) => b.x);
+  const minX = allX.length ? Math.min(...allX) : 0;
+  const maxX = allX.length ? Math.max(...allX) : 100;
+  const spanX = Math.max(1, maxX - minX);
+  const axisMinX = Math.max(0, minX - spanX * 0.10);
+  const axisMaxX = maxX + spanX * 0.10;
+
+  const quadrantBgPlugin = {
+    id: "quadrantBackgrounds",
+    beforeDraw(chart) {
+      const { ctx: c, chartArea, scales } = chart;
+      if (!chartArea || !scales.x || !scales.y) return;
+
+      const xMid = Math.max(chartArea.left, Math.min(chartArea.right, scales.x.getPixelForValue(meanTC)));
+      const yMid = Math.max(chartArea.top, Math.min(chartArea.bottom, scales.y.getPixelForValue(meanS)));
+
+      c.save();
+
+      // Top-Left (High Support, Low TC -> Fast Core Pillars: soft green)
+      c.fillStyle = "rgba(34, 197, 94, 0.08)";
+      c.fillRect(chartArea.left, chartArea.top, xMid - chartArea.left, yMid - chartArea.top);
+
+      // Top-Right (High Support, High TC -> Critical Systemic Bottlenecks: soft red)
+      c.fillStyle = "rgba(239, 68, 68, 0.10)";
+      c.fillRect(xMid, chartArea.top, chartArea.right - xMid, yMid - chartArea.top);
+
+      // Bottom-Left (Low Support, Low TC -> Fast Niche: soft blue/green)
+      c.fillStyle = "rgba(59, 130, 246, 0.05)";
+      c.fillRect(chartArea.left, yMid, xMid - chartArea.left, chartArea.bottom - yMid);
+
+      // Bottom-Right (Low Support, High TC -> Rare Anomalies: soft amber)
+      c.fillStyle = "rgba(234, 179, 8, 0.09)";
+      c.fillRect(xMid, yMid, chartArea.right - xMid, chartArea.bottom - yMid);
+
+      // Dashed Crosshair Lines (Mean TC vertical, Mean Support horizontal)
+      c.setLineDash([6, 4]);
+      c.lineWidth = 1.6;
+      c.strokeStyle = "#475569";
+
+      c.beginPath();
+      c.moveTo(xMid, chartArea.top);
+      c.lineTo(xMid, chartArea.bottom);
+      c.moveTo(chartArea.left, yMid);
+      c.lineTo(chartArea.right, yMid);
+      c.stroke();
+
+      // Quadrant Corner Watermark Labels
+      c.font = "bold 11.5px Inter, sans-serif";
+      c.fillStyle = "#15803d";
+      c.textAlign = "left";
+      c.fillText("🚀 PILASTRI VELOCI (Frequenti & Rapidi)", chartArea.left + 10, chartArea.top + 18);
+
+      c.fillStyle = "#b91c1c";
+      c.textAlign = "right";
+      c.fillText("🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)", chartArea.right - 10, chartArea.top + 18);
+
+      c.fillStyle = "#0369a1";
+      c.textAlign = "left";
+      c.fillText("💡 RAPIDI RARI (Nicchia)", chartArea.left + 10, chartArea.bottom - 10);
+
+      c.fillStyle = "#a16207";
+      c.textAlign = "right";
+      c.fillText("⚠️ ANOMALIE LENTE (Rari & Lenti)", chartArea.right - 10, chartArea.bottom - 10);
+
+      c.restore();
+    },
+    afterDatasetsDraw(chart) {
+      // Anti-collision label placement: sort points by radius descending and only draw labels that don't collide!
+      const { ctx: c } = chart;
+      const meta = chart.getDatasetMeta(0);
+      c.save();
+      c.font = "bold 10.5px Inter, sans-serif";
+      c.fillStyle = "#0f172a";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const placedBoxes = [];
+      const candidates = meta.data
+        .map((pt, idx) => ({ pt, b: bubbles[idx] }))
+        .filter((item) => item.b && item.pt)
+        .sort((a, b) => b.b.r - a.b.r);
+
+      candidates.forEach(({ pt, b }) => {
+        if (b.r < 9 && b.zone === "mid") return;
+        const boxW = 26;
+        const boxH = 14;
+        const x1 = pt.x - boxW / 2;
+        const y1 = pt.y - boxH / 2;
+        const x2 = pt.x + boxW / 2;
+        const y2 = pt.y + boxH / 2;
+
+        const collides = placedBoxes.some(
+          (box) => !(x2 < box.x1 || x1 > box.x2 || y2 < box.y1 || y1 > box.y2)
+        );
+        if (!collides) {
+          c.fillText(b.id, pt.x, pt.y);
+          placedBoxes.push({ x1: x1 - 4, y1: y1 - 4, x2: x2 + 4, y2: y2 + 4 });
         }
-      }, 240);
+      });
+      c.restore();
+    },
+  };
+
+  const bgColors = bubbles.map((b) => {
+    if (b.zone === "low") return "rgba(34, 197, 94, 0.80)";
+    if (b.zone === "high") return "rgba(239, 68, 68, 0.85)";
+    return "rgba(250, 204, 21, 0.72)";
+  });
+
+  const borderColors = bubbles.map((b) => {
+    if (b.zone === "low") return "#15803d";
+    if (b.zone === "high") return "#b91c1c";
+    return "#a16207";
+  });
+
+  state.quadrantChart = new Chart(ctx, {
+    type: "bubble",
+    data: {
+      datasets: [
+        {
+          label: "Behaviors",
+          data: bubbles,
+          backgroundColor: bgColors,
+          borderColor: borderColors,
+          borderWidth: 2,
+          hoverRadius: 5,
+        },
+      ],
+    },
+    plugins: [quadrantBgPlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      onClick: (_e, els) => {
+        if (!els || !els.length) return;
+        const b = bubbles[els[0].index];
+        if (b) {
+          if (state.focalBehaviorIdx === b.behavior_idx) {
+            openBehaviorPopup(b.behavior_idx, true);
+          } else {
+            setFocalBehavior(b.behavior_idx);
+          }
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const b = items[0].raw;
+              return `${b.id} — ${b.short_flow}`;
+            },
+            label: (item) => {
+              const b = item.raw;
+              const qName =
+                b.quadrant === "critical_bottleneck"
+                  ? "🚨 Collo di Bottiglia Critico"
+                  : b.quadrant === "fast_pillar"
+                  ? "🚀 Pilastro Veloce"
+                  : b.quadrant === "rare_anomaly"
+                  ? "⚠️ Anomalia Rara Lenta"
+                  : "💡 Rapido di Nicchia";
+              return `${qName} (Clicca sulla bolla per aprire il Grafo)`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          min: axisMinX,
+          max: axisMaxX,
+          title: {
+            display: true,
+            text: "Tempo di Completamento Medio (TC) ➔ Più a destra = Più lento",
+            font: { size: 11.5, weight: "bold" },
+          },
+          ticks: {
+            maxTicksLimit: 7,
+            callback: (v) => formatTC(v),
+          },
+          grid: { display: false },
+        },
+        y: {
+          title: {
+            display: true,
+            text: "Frequenza / Supporto (S) ➔ Più in alto = Più frequente",
+            font: { size: 11.5, weight: "bold" },
+          },
+          ticks: { display: false },
+          grid: { display: false },
+        },
+      },
+    },
+  });
+}
+
+// ============================================================================
+// PAGE 4: MULTI-LEVEL ABSTRACTION EXPLORER (GAMMA)
+// ============================================================================
+function renderAbstractionsTab() {
+  if (!state.meta) return;
+  const hBar = document.getElementById("abstraction-hierarchies-bar");
+  const types = state.meta.types || [];
+  const levelNames = state.meta.level_names || {};
+  const currentCfgObj = state.meta.configurations[state.cfgIdx] || { cfg: [] };
+
+  hBar.innerHTML = types
+    .map((t, tIdx) => {
+      const levels = levelNames[t] || [];
+      const activeLv = currentCfgObj.cfg[tIdx];
+      const pills = levels
+        .map(
+          (lvName, lvIdx) =>
+            `<span class="band-val ${lvIdx === activeLv ? "low" : ""}" style="${
+              lvIdx === activeLv ? "border:1.5px solid #16a34a;" : "background:#f1f5f9;color:#475569;"
+            }">Lv.${lvIdx}: ${lvName}</span>`
+        )
+        .join(" ➔ ");
+      return `
+        <div class="hier-card">
+          <div style="font-weight:800;font-size:13px;margin-bottom:6px;">📦 Oggetto: <span style="color:var(--primary);">${t}</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11.5px;">${pills}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const tbody = document.getElementById("abstractions-tbody");
+  tbody.innerHTML = state.meta.configurations
+    .map((c) => {
+      const isCurrent = c.cfg_idx === state.cfgIdx;
+      return `<tr class="${isCurrent ? "selected-row" : ""}" data-cidx="${c.cfg_idx}" style="cursor:pointer;">
+        <td><strong>#${c.cfg_idx}</strong></td>
+        <td><code>(${c.cfg.join(", ")})</code></td>
+        <td><strong>${c.label}</strong></td>
+        <td style="text-align:center;"><span class="band-val ${c.n_behaviors > 0 ? "low" : "mid"}">${c.n_behaviors} Behaviors</span></td>
+        <td style="text-align:center;">${c.K}</td>
+        <td style="text-align:center;">${(c.compression * 100).toFixed(1)}%</td>
+        <td style="text-align:center;">
+          <button class="btn btn-xs ${isCurrent ? "btn-primary" : ""}">${isCurrent ? "✓ Attiva" : "Seleziona"}</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      state.cfgIdx = Number(tr.dataset.cidx);
+      document.getElementById("select-cfg").value = state.cfgIdx;
+      state.selectedBehaviorIdx = 0;
+      state.checkedBehaviorIndices.clear();
+      updateCompareBtn();
+      switchTab("tab-page1", false);
+      refreshAll(true);
     });
+  });
+}
+
+// ============================================================================
+// UI EVENTS & TAB SWITCHING
+// ============================================================================
+function switchTab(tabId, recordHistory = true) {
+  state.activeTab = tabId;
+  document.querySelectorAll(".main-tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabId);
+  });
+  ["tab-page1", "tab-behaviors", "tab-visual", "tab-abstractions"].forEach((id) => {
+    document.getElementById(id)?.classList.toggle("hidden", id !== tabId);
+  });
+
+  if (tabId === "tab-visual") {
+    loadVisualBehaviorAnalysis();
+  } else if (tabId === "tab-page1") {
+    setTimeout(() => {
+      if (state.behDistChart) state.behDistChart.resize();
+    }, 50);
   }
 
-  // Left Sidebar dropdown (<select>)
-  const navPageSelect = document.getElementById("nav-page-select");
-  if (navPageSelect) {
-    navPageSelect.addEventListener("change", (e) => {
-      switchToPage(e.target.value);
-    });
+  if (recordHistory) {
+    pushAppHistory();
   }
+}
 
-  // Left Sidebar collapsible accordion header
-  const btnAccordion = document.getElementById("btn-accordion-pages");
-  if (btnAccordion) {
-    btnAccordion.addEventListener("click", () => {
-      btnAccordion.classList.toggle("open");
-      document.getElementById("accordion-pages-list").classList.toggle("hidden");
-    });
-  }
-
-  // Left Sidebar page items
-  document.querySelectorAll(".sidebar-nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      switchToPage(btn.dataset.page);
-    });
+function bindEvents() {
+  document.querySelectorAll(".main-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab, true));
   });
 
-  // Quick navigation buttons between pages
-  document.getElementById("btn-goto-page2")?.addEventListener("click", () => switchToPage("page-2"));
-  document.getElementById("btn-back-page1")?.addEventListener("click", () => switchToPage("page-1"));
-  document.getElementById("btn-goto-page3")?.addEventListener("click", () => switchToPage("page-3"));
-  document.getElementById("btn-back-page2")?.addEventListener("click", () => switchToPage("page-2"));
-
-  // Behavior selector dropdown on Page 3
-  document.getElementById("select-jump-behavior")?.addEventListener("change", (e) => {
-    const bIdx = Number(e.target.value);
-    state.selectedBehaviorIdx = bIdx;
-    loadBehaviorDetail(bIdx);
-  });
-
-  // KPI selector dropdown on Page 3
-  document.getElementById("select-detail-kpi")?.addEventListener("change", (e) => {
-    state.kpiKey = e.target.value;
-    const topKpiSel = document.getElementById("select-kpi");
-    const filterKpiSel = document.getElementById("filter-kpi-select");
-    if (topKpiSel) topKpiSel.value = state.kpiKey;
-    if (filterKpiSel) filterKpiSel.value = state.kpiKey;
-    refreshAllViews();
-  });
-
-  // Open textual parametric sheet inside the popup modal on Page 3
-  document.getElementById("btn-toggle-sheet")?.addEventListener("click", () => {
-    openChartZoomModal("sheet");
-  });
-
-  // Click-to-zoom on Ring and Scatter cards in Page 3
-  document.getElementById("card-zoom-ring")?.addEventListener("click", () => openChartZoomModal("ring"));
-  document.getElementById("card-zoom-scatter")?.addEventListener("click", () => openChartZoomModal("scatter"));
-  document.getElementById("btn-close-zoom-modal")?.addEventListener("click", () => {
-    document.getElementById("chart-zoom-modal")?.classList.add("hidden");
-  });
-  document.getElementById("chart-zoom-modal")?.addEventListener("click", (e) => {
-    if (e.target.id === "chart-zoom-modal") {
-      document.getElementById("chart-zoom-modal")?.classList.add("hidden");
-    }
-  });
-
-  // Global topbar selectors
   document.getElementById("select-cfg").addEventListener("change", (e) => {
     state.cfgIdx = Number(e.target.value);
     state.selectedBehaviorIdx = 0;
     state.checkedBehaviorIndices.clear();
-    updateCompareButtonState();
+    updateCompareBtn();
     state.peOffset = 0;
-    refreshAllViews();
-  });
-
-  document.getElementById("select-kpi").addEventListener("change", (e) => {
-    state.kpiKey = e.target.value;
-    const filterKpiSel = document.getElementById("filter-kpi-select");
-    const detailKpiSel = document.getElementById("select-detail-kpi");
-    if (filterKpiSel) filterKpiSel.value = state.kpiKey;
-    if (detailKpiSel) detailKpiSel.value = state.kpiKey;
-    refreshAllViews();
+    refreshAll(true);
   });
 
   document.getElementById("select-unit-fmt").addEventListener("change", (e) => {
     state.unitFmt = e.target.value;
-    refreshAllViews();
+    refreshAll(false);
   });
 
-  // Filter controls inside "Filtra PE" chart card (Mockup p.6: "Filtra per ..." + "Inserisci soglia ...")
-  const filterKpiSelect = document.getElementById("filter-kpi-select");
-  if (filterKpiSelect) {
-    filterKpiSelect.addEventListener("change", (e) => {
-      state.kpiKey = e.target.value;
-      const topKpiSel = document.getElementById("select-kpi");
-      const detailKpiSel = document.getElementById("select-detail-kpi");
-      if (topKpiSel) topKpiSel.value = state.kpiKey;
-      if (detailKpiSel) detailKpiSel.value = state.kpiKey;
-      state.peOffset = 0;
-      refreshAllViews();
-    });
-  }
-
-  document.getElementById("btn-apply-threshold").addEventListener("click", () => {
-    state.thresholdPct = Number(document.getElementById("input-threshold-pct").value) || 5.0;
-    state.peOffset = 0;
-    refreshAllViews();
+  // Behavior distribution threshold & zone cards
+  document.getElementById("btn-apply-beh-threshold").addEventListener("click", () => {
+    state.behThresholdPct = Number(document.getElementById("input-beh-threshold").value) || 20.0;
+    loadBehaviorDistributionAndList();
   });
 
-  document.getElementById("input-threshold-pct").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") document.getElementById("btn-apply-threshold").click();
+  ["low", "mid", "high"].forEach((zk) => {
+    document.getElementById(`bcard-${zk}`)?.addEventListener("click", () => toggleBehZone(zk));
   });
 
-  // Zone pills
-  ["low", "mid", "high"].forEach((z) => {
-    document.getElementById(`pill-zone-${z}`).addEventListener("click", () => toggleZoneSelection(z));
+  document.getElementById("btn-reset-beh-zones").addEventListener("click", () => {
+    state.activeBehZones = ["low", "mid", "high"];
+    ["low", "mid", "high"].forEach((zk) => document.getElementById(`bcard-${zk}`)?.classList.add("active"));
+    if (state.behDistData) {
+      renderBehaviorDistributionChart(state.behDistData);
+      renderBehaviorsTable();
+    }
+    pushAppHistory();
   });
 
-  document.getElementById("btn-select-all-zones").addEventListener("click", () => {
-    state.activeZones = ["low", "mid", "high"];
-    syncZonePillsUI();
-    refreshAllViews();
+  // Button on Page 1 to jump to Behaviors List (with browser Back button support!)
+  document.getElementById("btn-goto-behaviors-list")?.addEventListener("click", () => {
+    switchTab("tab-behaviors", true);
+  });
+
+  // Behaviors table filters & sorting
+  document.getElementById("beh-search").addEventListener("input", (e) => {
+    state.behSearch = e.target.value;
+    renderBehaviorsTable();
+  });
+
+  document.getElementById("beh-sort-by").addEventListener("change", (e) => {
+    state.behSortBy = e.target.value;
+    renderBehaviorsTable();
+  });
+
+  document.getElementById("beh-sort-dir").addEventListener("click", (e) => {
+    state.behSortDir = state.behSortDir === "desc" ? "asc" : "desc";
+    e.currentTarget.textContent = state.behSortDir === "desc" ? "▼ Desc" : "▲ Asc";
+    renderBehaviorsTable();
+  });
+
+  // Pop-up modal controls
+  document.getElementById("btn-fit-dag").addEventListener("click", () => {
+    if (state.inspCy) state.inspCy.fit(undefined, 24);
+  });
+
+  document.getElementById("btn-close-beh-popup").addEventListener("click", () => {
+    closeBehaviorPopup(true);
+  });
+
+  document.getElementById("behavior-popup-modal").addEventListener("click", (e) => {
+    if (e.target.id === "behavior-popup-modal") {
+      closeBehaviorPopup(true);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.popupBehaviorIdx !== null) {
+      closeBehaviorPopup(true);
+    }
+  });
+
+  document.getElementById("btn-open-compare").addEventListener("click", () => {
+    runBehaviorComparison();
+  });
+
+  document.getElementById("btn-clear-compare").addEventListener("click", () => {
+    document.getElementById("compare-inline-panel").classList.add("hidden");
   });
 
   // Situation Table controls
-  let searchTimer = null;
+  let peTimer = null;
   document.getElementById("pe-search").addEventListener("input", (e) => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
+    clearTimeout(peTimer);
+    peTimer = setTimeout(() => {
       state.peSearch = e.target.value;
       state.peOffset = 0;
       loadSituationTable();
-    }, 220);
+    }, 200);
   });
 
   document.getElementById("pe-sort-by").addEventListener("change", (e) => {
@@ -1769,9 +1586,8 @@ function bindUIEvents() {
   });
 
   document.getElementById("pe-sort-dir").addEventListener("click", (e) => {
-    const btn = e.currentTarget;
     state.peSortDir = state.peSortDir === "asc" ? "desc" : "asc";
-    btn.textContent = state.peSortDir === "asc" ? "▲ Asc" : "▼ Desc";
+    e.currentTarget.textContent = state.peSortDir === "asc" ? "▲ Asc" : "▼ Desc";
     state.peOffset = 0;
     loadSituationTable();
   });
@@ -1786,122 +1602,52 @@ function bindUIEvents() {
     loadSituationTable();
   });
 
-  // Behaviors Table controls
-  document.getElementById("beh-sort-by").addEventListener("change", (e) => {
-    state.behSortBy = e.target.value;
-    loadBehaviorsTable();
+  // Focal Behavior Ego-Network controls & Zone Filters
+  document.getElementById("select-focal-beh")?.addEventListener("change", (e) => {
+    setFocalBehavior(Number(e.target.value));
   });
 
-  document.getElementById("beh-sort-zone").addEventListener("change", (e) => {
-    state.behSortZone = e.target.value;
-    loadBehaviorsTable();
-  });
-
-  document.getElementById("beh-sort-dir").addEventListener("click", (e) => {
-    const btn = e.currentTarget;
-    state.behSortDir = state.behSortDir === "desc" ? "asc" : "desc";
-    btn.textContent = state.behSortDir === "desc" ? "▼ Desc" : "▲ Asc";
-    loadBehaviorsTable();
-  });
-
-  // Page 2 Table mode toggle (Visual Bars vs Numeric per Zone)
-  document.getElementById("btn-p2-mode-visual")?.addEventListener("click", () => {
-    state.p2TableMode = "visual";
-    document.getElementById("btn-p2-mode-visual")?.classList.add("active");
-    document.getElementById("btn-p2-mode-numeric")?.classList.remove("active");
-    if (state.behaviorsData) renderBehaviorsRows(state.behaviorsData);
-  });
-
-  document.getElementById("btn-p2-mode-numeric")?.addEventListener("click", () => {
-    state.p2TableMode = "numeric";
-    document.getElementById("btn-p2-mode-numeric")?.classList.add("active");
-    document.getElementById("btn-p2-mode-visual")?.classList.remove("active");
-    if (state.behaviorsData) renderBehaviorsRows(state.behaviorsData);
-  });
-
-  document.getElementById("chk-select-all-beh").addEventListener("change", (e) => {
-    const list = state.behaviorsData?.behaviors || [];
-    state.checkedBehaviorIndices.clear();
-    if (e.target.checked) {
-      list.slice(0, 2).forEach((b) => state.checkedBehaviorIndices.add(b.behavior_idx));
+  document.getElementById("select-focal-topn")?.addEventListener("change", (e) => {
+    state.focalTopN = Number(e.target.value) || 5;
+    if (state.visualData) {
+      renderBehaviorNetworkGraph(state.visualData);
     }
-    updateCompareButtonState();
-    renderBehaviorsRows(state.behaviorsData);
   });
 
-  document.getElementById("btn-compare-selected").addEventListener("click", () => {
-    switchToPage("page-4");
+  document.getElementById("btn-inspect-focal-beh")?.addEventListener("click", () => {
+    if (state.focalBehaviorIdx !== null) {
+      openBehaviorPopup(state.focalBehaviorIdx, true);
+    }
   });
 
-  // Page 4 navigation and control events
-  document.getElementById("btn-empty-goto-page2")?.addEventListener("click", () => {
-    switchToPage("page-2");
+  document.querySelectorAll(".vis-zone-filter").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const z = btn.dataset.zone;
+      const idx = state.visZonesFilter.indexOf(z);
+      if (idx >= 0) {
+        if (state.visZonesFilter.length > 1) state.visZonesFilter.splice(idx, 1);
+      } else {
+        state.visZonesFilter.push(z);
+      }
+      document.querySelectorAll(".vis-zone-filter").forEach((b) => {
+        b.classList.toggle("active", state.visZonesFilter.includes(b.dataset.zone));
+      });
+      if (state.visualData) {
+        renderBehaviorNetworkGraph(state.visualData);
+        renderQuadrantBubbleChart(state.visualData);
+      }
+    });
   });
 
-  document.getElementById("btn-nav-to-page2")?.addEventListener("click", () => {
-    switchToPage("page-2");
-  });
-
-  document.getElementById("btn-clear-selection")?.addEventListener("click", () => {
-    state.checkedBehaviorIndices.clear();
-    document.querySelectorAll(".beh-compare-chk").forEach((chk) => (chk.checked = false));
-    const allChk = document.getElementById("chk-select-all-beh");
-    if (allChk) allChk.checked = false;
-    updateCompareButtonState();
-    updateComparePageView();
-  });
-
-  // Detail Graph mode toggle on Page 3 (OCPN vs DAG)
-  document.getElementById("btn-mode-ocpn")?.addEventListener("click", () => {
-    state.detailGraphMode = "ocpn";
-    document.getElementById("btn-mode-ocpn")?.classList.add("active");
-    document.getElementById("btn-mode-dag")?.classList.remove("active");
-    document.getElementById("btn-compare-mode-ocpn")?.classList.add("active");
-    document.getElementById("btn-compare-mode-dag")?.classList.remove("active");
-    if (state.lastDetailData) renderDetailGraph(state.lastDetailData);
-  });
-
-  document.getElementById("btn-mode-dag")?.addEventListener("click", () => {
-    state.detailGraphMode = "dag";
-    document.getElementById("btn-mode-dag")?.classList.add("active");
-    document.getElementById("btn-mode-ocpn")?.classList.remove("active");
-    document.getElementById("btn-compare-mode-dag")?.classList.add("active");
-    document.getElementById("btn-compare-mode-ocpn")?.classList.remove("active");
-    if (state.lastDetailData) renderDetailGraph(state.lastDetailData);
-  });
-
-  // Compare Graph mode toggle on Page 4 (OCPN vs DAG)
-  document.getElementById("btn-compare-mode-ocpn")?.addEventListener("click", () => {
-    state.detailGraphMode = "ocpn";
-    document.getElementById("btn-compare-mode-ocpn")?.classList.add("active");
-    document.getElementById("btn-compare-mode-dag")?.classList.remove("active");
-    document.getElementById("btn-mode-ocpn")?.classList.add("active");
-    document.getElementById("btn-mode-dag")?.classList.remove("active");
-    runBehaviorComparison();
-  });
-
-  document.getElementById("btn-compare-mode-dag")?.addEventListener("click", () => {
-    state.detailGraphMode = "dag";
-    document.getElementById("btn-compare-mode-dag")?.classList.add("active");
-    document.getElementById("btn-compare-mode-ocpn")?.classList.remove("active");
-    document.getElementById("btn-mode-dag")?.classList.add("active");
-    document.getElementById("btn-mode-ocpn")?.classList.remove("active");
-    runBehaviorComparison();
-  });
-
-  document.getElementById("btn-fit-graph").addEventListener("click", () => {
-    if (state.detailCy) state.detailCy.fit(undefined, 24);
-  });
-
-  // Data Loader Modal
+  // Loader Modal
   const modal = document.getElementById("loader-modal");
   document.getElementById("btn-open-loader").addEventListener("click", () => modal.classList.remove("hidden"));
   document.getElementById("btn-close-modal").addEventListener("click", () => modal.classList.add("hidden"));
 
   document.getElementById("btn-load-folder").addEventListener("click", async () => {
     const folder = document.getElementById("input-folder-path").value.trim();
-    const msgEl = document.getElementById("loader-status-msg");
-    msgEl.textContent = "Caricamento cartella in corso...";
+    const msg = document.getElementById("loader-status-msg");
+    msg.textContent = "Caricamento...";
     const res = await fetch("/api/reload-folder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1909,40 +1655,26 @@ function bindUIEvents() {
     });
     const out = await res.json();
     if (out.status === "ok") {
-      msgEl.style.color = "#15803d";
-      msgEl.textContent = `✅ Cartella caricata con successo: ${out.data_dir}`;
+      msg.textContent = "✅ Caricato!";
       await loadMetadata();
-      await refreshAllViews();
-      setTimeout(() => modal.classList.add("hidden"), 700);
+      await refreshAll(true);
+      setTimeout(() => modal.classList.add("hidden"), 500);
     } else {
-      msgEl.style.color = "#b91c1c";
-      msgEl.textContent = `❌ Errore: ${out.message}`;
+      msg.textContent = `❌ ${out.message}`;
     }
   });
 
   document.getElementById("btn-upload-files").addEventListener("click", async () => {
-    const input = document.getElementById("input-upload-files");
-    const msgEl = document.getElementById("loader-status-msg");
-    if (!input.files.length) {
-      msgEl.style.color = "#b91c1c";
-      msgEl.textContent = "Seleziona almeno il file .pkl (e opzionalmente .csv e .sqlite).";
-      return;
-    }
+    const inp = document.getElementById("input-upload-files");
+    if (!inp.files.length) return;
     const fd = new FormData();
-    Array.from(input.files).forEach((f) => fd.append("files", f));
-    msgEl.style.color = "#1e293b";
-    msgEl.textContent = "Upload e indicizzazione file in corso...";
+    Array.from(inp.files).forEach((f) => fd.append("files", f));
     const res = await fetch("/api/upload-bundle", { method: "POST", body: fd });
     const out = await res.json();
     if (out.status === "ok") {
-      msgEl.style.color = "#15803d";
-      msgEl.textContent = "✅ File caricati con successo!";
       await loadMetadata();
-      await refreshAllViews();
-      setTimeout(() => modal.classList.add("hidden"), 700);
-    } else {
-      msgEl.style.color = "#b91c1c";
-      msgEl.textContent = `❌ Errore: ${out.message}`;
+      await refreshAll(true);
+      modal.classList.add("hidden");
     }
   });
 }

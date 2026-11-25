@@ -114,16 +114,23 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
         parsed_nodes[n] = parsed
         act = parsed["activity"]
         activity_counts[act] = activity_counts.get(act, 0) + 1
+        obj_Readable = []
         for obj in parsed["objects"]:
             ot = obj["type"]
-            object_types_involved.setdefault(ot, set()).add(obj["cardinality"])
+            c = obj["cardinality"]
+            object_types_involved.setdefault(ot, set()).add(c)
+            obj_Readable.append(f"{ot}: {'molti (*)' if '*' in c else 'singolo (1)'}")
+
+        explicit_label = f"{act.upper()}\n({', '.join(obj_Readable)})" if obj_Readable else act.upper()
 
         dag_nodes.append({
             "data": {
                 "id": f"n{n}",
-                "label": raw_lbl,
+                "label": explicit_label,
+                "raw_label": raw_lbl,
                 "activity": act,
                 "objects": parsed["objects"],
+                "objects_readable": obj_Readable,
                 "node_type": "activity",
             }
         })
@@ -159,15 +166,18 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
             ot = ep["object_type"]
             card = ep["cardinality"]
             object_types_involved.setdefault(ot, set()).add(card)
+            readable_edge = f"{ot} [{card.replace('->', ' ➔ ')}]"
 
             dag_edges.append({
                 "data": {
                     "id": f"e{eid}",
                     "source": f"n{u}",
                     "target": f"n{v}",
-                    "label": lbl_text,
+                    "label": readable_edge,
+                    "raw_label": lbl_text,
                     "object_type": ot,
                     "cardinality": card,
+                    "variable_arc": "*" in card,
                     "parallel_idx": k,
                     "parallel_n": n_lbls,
                 }
