@@ -780,3 +780,533 @@ def compare_behaviors(
             "pe_jaccard_pct": round(100.0 * jaccard_pe, 2),
         },
     }
+
+
+def compute_behavior_centric_distribution(
+    store: DataStore,
+    cfg_idx: int,
+    threshold_pct: float = 20.0,
+) -> Dict[str, Any]:
+    """
+    Computes the Behavior-Centric Distribution wrt Completion Time (TC) and Support (S).
+    Instead of plotting individual PEs on the primary chart, each Behavior B_i is positioned
+    by its Mean Completion Time (TC_i) and weighted by its Support (S_i), and partitioned into:
+    - Fast Behaviors (Left Tail / Sotto Media): Behaviors with lowest mean TC
+    - Mainstream Behaviors (In Media): Behaviors around the global average TC
+    - Slow / Bottleneck Behaviors (Right Tail / Sopra Media): Behaviors with highest mean TC
+    """
+    runs = getattr(store.bundle, "cfg_runs", [])
+    if not (0 <= cfg_idx < len(runs)):
+        cfg_idx = 0
+    run = runs[cfg_idx]
+    patterns = getattr(run, "patterns", [])
+    n_behaviors = len(patterns)
+
+    tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
+    all_pe_set = set(range(store.n_executions))
+    global_pe_tc_mean, global_pe_tc_std = _mean_std(tc_vals)
+
+    cfg_label = store.get_configurations()[cfg_idx]["label"]
+    behavior_points: List[Dict[str, Any]] = []
+
+    for b_idx, pat in enumerate(patterns):
+        beh_id = f"B{b_idx + 1}"
+        beh_set = set(getattr(pat, "in_exec_idx", []))
+        out_set = all_pe_set.difference(beh_set)
+        s_count = len(beh_set)
+        tc_in = (sum(tc_vals[i] for i in beh_set) / s_count) if s_count > 0 else 0.0
+        tc_out = (sum(tc_vals[i] for i in out_set) / len(out_set)) if out_set else 0.0
+        imp = (tc_out - tc_in) if (s_count > 0 and out_set) else 0.0
+        meta = behavior_to_petri_net_and_dag(pat.pattern, beh_id, cfg_label)["description"]
+
+        behavior_points.append({
+            "behavior_idx": b_idx,
+            "id": beh_id,
+            "name": f"Behavior{b_idx + 1}",
+            "short_flow": meta["short_name"],
+            "objects_involved": [o["type"] for o in meta["objects_involved"]],
+            "S": s_count,
+            "support_pct": round(100.0 * s_count / max(1, store.n_executions), 2),
+            "TC": round(tc_in, 2),
+            "TC_comp": round(tc_out, 2),
+            "improvement": round(imp, 2),
+        })
+
+    if not behavior_points:
+        return {
+            "cfg_idx": cfg_idx,
+            "n_behaviors": 0,
+            "threshold_pct": threshold_pct,
+            "low_cut": 0.0,
+            "high_cut": 0.0,
+            "mean": 0.0,
+            "std": 0.0,
+            "global_pe_tc_mean": round(global_pe_tc_mean, 2),
+            "zones": {
+                "low": {"count": 0, "pct": 0.0, "avg_support": 0.0, "avg_tc": 0.0},
+                "mid": {"count": 0, "pct": 0.0, "avg_support": 0.0, "avg_tc": 0.0},
+                "high": {"count": 0, "pct": 0.0, "avg_support": 0.0, "avg_tc": 0.0},
+            },
+            "bins": [],
+            "behaviors": [],
+        }
+
+    beh_tcs = sorted(b["TC"] for b in behavior_points)
+    b_mean, b_std = _mean_std(beh_tcs)
+    clamped_pct = max(2.0, min(80.0, float(threshold_pct)))
+    tail_q = (clamped_pct / 100.0) / 2.0
+    low_cut = _quantile(beh_tcs, tail_q)
+    high_cut = _quantile(beh_tcs, 1.0 - tail_q)
+
+    z_Groups: Dict[str, List[Dict[str, Any]]] = {"low": [], "mid": [], "high": []}
+    for b in behavior_points:
+        if b["TC"] < low_cut:
+            b["zone"] = "low"
+            z_Groups["low"].append(b)
+        elif b["TC"] > high_cut:
+            b["zone"] = "high"
+            z_Groups["high"].append(b)
+        else:
+            b["zone"] = "mid"
+            z_Groups["mid"].append(b)
+
+    # Build histogram bins of Behaviors across their Mean TC (weighted by count & total support)
+    n_bins = min(24, max(10, n_behaviors // 3))
+    v_min, v_max = beh_tcs[0], beh_tcs[-1]
+    span = (v_max - v_min) if v_max > v_min else 1.0
+    bin_width = span / n_bins
+    bins = []
+    for bi in range(n_bins):
+        b_start = v_min + bi * bin_width
+        b_end = v_min + (bi + 1) * bin_width
+        b_center = 0.5 * (b_start + b_end)
+        if b_std > 0:
+            z = (b_center - b_mean) / b_std
+            gauss_y = (n_behaviors * bin_width) * (1.0 / (b_std * math.sqrt(2.0 * math.pi))) * math.exp(-0.5 * z * z)
+        else:
+            gauss_y = 0.0
+        z_tag = "low" if b_center < low_cut else ("high" if b_center > high_cut else "mid")
+        bins.append({
+            "bin_idx": bi,
+            "start": round(b_start, 2),
+            "end": round(b_end, 2),
+            "center": round(b_center, 2),
+            "behavior_count": 0,
+            "support_sum": 0,
+            "behavior_ids": [],
+            "gaussian": round(gauss_y, 2),
+            "zone": z_tag,
+        })
+
+    for b in behavior_points:
+        bi = int((b["TC"] - v_min) / bin_width) if span > 0 else 0
+        bi = max(0, min(n_bins - 1, bi))
+        bins[bi]["behavior_count"] += 1
+        bins[bi]["support_sum"] += b["S"]
+        bins[bi]["behavior_ids"].append(b["id"])
+
+    def _summarize_b_zone(blist: List[Dict[str, Any]]) -> Dict[str, Any]:
+        cnt = len(blist)
+        return {
+            "count": cnt,
+            "pct": round(100.0 * cnt / max(1, n_behaviors), 1),
+            "avg_support": round(sum(x["S"] for x in blist) / cnt, 1) if cnt > 0 else 0.0,
+            "avg_tc": round(sum(x["TC"] for x in blist) / cnt, 2) if cnt > 0 else 0.0,
+            "behavior_ids": [x["id"] for x in blist],
+        }
+
+    return {
+        "cfg_idx": cfg_idx,
+        "cfg_label": cfg_label,
+        "n_behaviors": n_behaviors,
+        "threshold_pct": clamped_pct,
+        "low_cut": round(low_cut, 2),
+        "high_cut": round(high_cut, 2),
+        "mean": round(b_mean, 2),
+        "std": round(b_std, 2),
+        "min": round(v_min, 2),
+        "max": round(v_max, 2),
+        "global_pe_tc_mean": round(global_pe_tc_mean, 2),
+        "zones": {
+            "low": _summarize_b_zone(z_Groups["low"]),
+            "mid": _summarize_b_zone(z_Groups["mid"]),
+            "high": _summarize_b_zone(z_Groups["high"]),
+        },
+        "bins": bins,
+        "behaviors": behavior_points,
+    }
+
+
+def compute_behavior_network_and_quadrant(
+    store: DataStore,
+    cfg_idx: int,
+    min_jaccard: float = 0.25,
+    threshold_pct: float = 20.0,
+) -> Dict[str, Any]:
+    """
+    Computes the data for the 2 Purely Visual Behavior Analyses:
+    1. Behavior Co-Occurrence Network Graph (Nodes = Behaviors sized by Support S and
+       colored by TC zone green/yellow/red; Edges = strong co-occurrences in the same PEs).
+    2. 4-Quadrant Bubble Map (X = Mean TC, Y = Support S, Bubble Radius = Support / Impact,
+       divided by mean TC and mean Support into 4 visual strategic quadrants).
+    """
+    bdist = compute_behavior_centric_distribution(store, cfg_idx, threshold_pct=threshold_pct)
+    behaviors = bdist["behaviors"]
+    n_behaviors = len(behaviors)
+
+    runs = getattr(store.bundle, "cfg_runs", [])
+    if not (0 <= cfg_idx < len(runs)):
+        cfg_idx = 0
+    run = runs[cfg_idx]
+    patterns = getattr(run, "patterns", [])
+
+    if n_behaviors == 0:
+        return {
+            "status": "ok",
+            "cfg_idx": cfg_idx,
+            "mean_tc": 0.0,
+            "mean_support": 0.0,
+            "max_support": 1,
+            "network": {"nodes": [], "edges": []},
+            "bubbles": [],
+        }
+
+    beh_sets = [set(getattr(p, "in_exec_idx", [])) for p in patterns]
+    mean_tc = bdist["mean"]
+    mean_support = sum(b["S"] for b in behaviors) / n_behaviors
+    max_support = max((b["S"] for b in behaviors), default=1)
+
+    # 1. Build Network Nodes (sized by Support S, colored by TC Zone)
+    net_nodes = []
+    bubbles = []
+    for b in behaviors:
+        s_ratio = b["S"] / max(1, max_support)
+        node_size = round(26 + 44 * math.sqrt(s_ratio), 1)
+        bubble_r = round(7 + 20 * math.sqrt(s_ratio), 1)
+
+        # Assign Quadrant:
+        # Q1 (top-right): High Support & High TC (Critical Systemic Bottlenecks)
+        # Q2 (top-left): High Support & Low TC (Fast Core Pillars)
+        # Q3 (bottom-left): Low Support & Low TC (Fast Niche)
+        # Q4 (bottom-right): Low Support & High TC (Slow Rare Anomalies)
+        high_s = b["S"] >= mean_support
+        high_tc = b["TC"] >= mean_tc
+        if high_s and high_tc:
+            quadrant = "critical_bottleneck"
+        elif high_s and not high_tc:
+            quadrant = "fast_pillar"
+        elif not high_s and high_tc:
+            quadrant = "rare_anomaly"
+        else:
+            quadrant = "fast_niche"
+
+        net_nodes.append({
+            "data": {
+                "id": b["id"],
+                "behavior_idx": b["behavior_idx"],
+                "label": b["id"],
+                "short_flow": b["short_flow"],
+                "S": b["S"],
+                "support_pct": b["support_pct"],
+                "TC": b["TC"],
+                "improvement": b["improvement"],
+                "zone": b["zone"],
+                "quadrant": quadrant,
+                "size": node_size,
+            }
+        })
+
+        bubbles.append({
+            "behavior_idx": b["behavior_idx"],
+            "id": b["id"],
+            "short_flow": b["short_flow"],
+            "x": b["TC"],
+            "y": b["S"],
+            "r": bubble_r,
+            "zone": b["zone"],
+            "quadrant": quadrant,
+            "support_pct": b["support_pct"],
+            "improvement": b["improvement"],
+        })
+
+    # 2. Build Co-Occurrence details for every pair of Behaviors so the frontend
+    #    can render a crystal-clear Focal Ego-Network for any selected Behavior!
+    focal_neighbors: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(n_behaviors)}
+    tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
+    beh_by_idx = {b["behavior_idx"]: b for b in behaviors}
+
+    for i in range(n_behaviors):
+        set_i = beh_sets[i]
+        if not set_i:
+            continue
+        for j in range(i + 1, n_behaviors):
+            set_j = beh_sets[j]
+            if not set_j:
+                continue
+            inter_set = set_i.intersection(set_j)
+            inter = len(inter_set)
+            if inter == 0:
+                continue
+            union = len(set_i) + len(set_j) - inter
+            jacc = inter / union if union > 0 else 0.0
+            combined_tc = (sum(tc_vals[pe_i] for pe_i in inter_set) / inter) if inter > 0 else 0.0
+
+            # Confidences: P(j | i) = inter / |set_i|, P(i | j) = inter / |set_j|
+            conf_i_to_j = round(100.0 * inter / len(set_i), 1)
+            conf_j_to_i = round(100.0 * inter / len(set_j), 1)
+            jacc_pct = round(100.0 * jacc, 1)
+
+            focal_neighbors[i].append({
+                "neighbor_idx": j,
+                "neighbor_id": f"B{j + 1}",
+                "short_flow": beh_by_idx[j]["short_flow"],
+                "zone": beh_by_idx[j]["zone"],
+                "S": beh_by_idx[j]["S"],
+                "TC": beh_by_idx[j]["TC"],
+                "co_pe": inter,
+                "jaccard": round(jacc, 3),
+                "jaccard_pct": jacc_pct,
+                "confidence_pct": conf_i_to_j,
+                "combined_tc": round(combined_tc, 2),
+                "synergy_delta": round(combined_tc - beh_by_idx[i]["TC"], 2),
+            })
+            focal_neighbors[j].append({
+                "neighbor_idx": i,
+                "neighbor_id": f"B{i + 1}",
+                "short_flow": beh_by_idx[i]["short_flow"],
+                "zone": beh_by_idx[i]["zone"],
+                "S": beh_by_idx[i]["S"],
+                "TC": beh_by_idx[i]["TC"],
+                "co_pe": inter,
+                "jaccard": round(jacc, 3),
+                "jaccard_pct": jacc_pct,
+                "confidence_pct": conf_j_to_i,
+                "combined_tc": round(combined_tc, 2),
+                "synergy_delta": round(combined_tc - beh_by_idx[j]["TC"], 2),
+            })
+
+    # Keep top 8 strongest neighbors per behavior sorted by co_pe / jaccard
+    top_neighbors_map: Dict[str, List[Dict[str, Any]]] = {}
+    for b_idx, n_list in focal_neighbors.items():
+        n_list.sort(key=lambda x: (x["jaccard"], x["co_pe"]), reverse=True)
+        top_neighbors_map[str(b_idx)] = n_list[:8]
+
+    # Pick default focal behavior: the most frequent slow bottleneck (or highest TC behavior)
+    slow_behs = [b for b in behaviors if b["zone"] == "high"]
+    if slow_behs:
+        slow_behs.sort(key=lambda b: b["S"], reverse=True)
+        default_focal_idx = slow_behs[0]["behavior_idx"]
+    else:
+        default_focal_idx = behaviors[0]["behavior_idx"] if behaviors else 0
+
+    return {
+        "status": "ok",
+        "cfg_idx": cfg_idx,
+        "cfg_label": bdist["cfg_label"],
+        "n_behaviors": n_behaviors,
+        "mean_tc": round(mean_tc, 2),
+        "low_cut_tc": bdist["low_cut"],
+        "high_cut_tc": bdist["high_cut"],
+        "mean_support": round(mean_support, 1),
+        "max_support": max_support,
+        "default_focal_idx": default_focal_idx,
+        "behaviors": behaviors,
+        "focal_neighbors": top_neighbors_map,
+        "bubbles": bubbles,
+    }
+
+
+def compute_regression_tree_analysis(
+    store: DataStore,
+    cfg_idx: int,
+    max_depth: int = 3,
+    min_samples_leaf: int = 25,
+) -> Dict[str, Any]:
+    """
+    Pure-Python CART Regression Tree (like Chiara's oc_tree_analysis.py) that explains
+    Completion Time (TC) using the Situation Table binary features (Behaviors B1..BN).
+    Finds which Behaviors (and combinations of Behaviors) drive Process Executions into
+    slow bottlenecks vs fast completions.
+    """
+    runs = getattr(store.bundle, "cfg_runs", [])
+    if not (0 <= cfg_idx < len(runs)):
+        cfg_idx = 0
+    run = runs[cfg_idx]
+    patterns = getattr(run, "patterns", [])
+    n_behaviors = len(patterns)
+    n_pe = store.n_executions
+
+    tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
+    cfg_label = store.get_configurations()[cfg_idx]["label"]
+
+    if n_behaviors == 0 or n_pe == 0:
+        return {"status": "empty", "cfg_idx": cfg_idx, "nodes": [], "leaves": [], "feature_importance": []}
+
+    # Precompute short names and binary membership sets
+    beh_info = []
+    beh_sets = []
+    for b_idx, pat in enumerate(patterns):
+        bid = f"B{b_idx + 1}"
+        bset = set(getattr(pat, "in_exec_idx", []))
+        meta = behavior_to_petri_net_and_dag(pat.pattern, bid, cfg_label)["description"]
+        beh_info.append({
+            "behavior_idx": b_idx,
+            "id": bid,
+            "short_flow": meta["short_name"],
+            "S": len(bset),
+        })
+        beh_sets.append(bset)
+
+    global_mean = sum(tc_vals) / n_pe
+    total_ss = sum((v - global_mean) ** 2 for v in tc_vals)
+
+    nodes_out: List[Dict[str, Any]] = []
+    leaves_out: List[Dict[str, Any]] = []
+    importance_scores: Dict[int, float] = {}
+    node_counter = [0]
+
+    def _fit_node(pe_indices: List[int], depth: int, path_conditions: List[Dict[str, Any]]) -> int:
+        my_id = node_counter[0]
+        node_counter[0] += 1
+
+        n_samples = len(pe_indices)
+        mean_val = (sum(tc_vals[i] for i in pe_indices) / n_samples) if n_samples > 0 else 0.0
+        node_ss = sum((tc_vals[i] - mean_val) ** 2 for i in pe_indices)
+
+        # Stopping criteria
+        if depth >= max_depth or n_samples < 2 * min_samples_leaf or node_ss <= 1e-6:
+            leaf_data = {
+                "node_id": my_id,
+                "is_leaf": True,
+                "depth": depth,
+                "n_samples": n_samples,
+                "sample_pct": round(100.0 * n_samples / n_pe, 1),
+                "mean_tc": round(mean_val, 2),
+                "delta_vs_global": round(mean_val - global_mean, 2),
+                "path": path_conditions,
+                "pe_sample": [store.pe_ids[i] for i in pe_indices[:10]],
+            }
+            nodes_out.append(leaf_data)
+            leaves_out.append(leaf_data)
+            return my_id
+
+        # Find best binary split among Behaviors B_0 .. B_{N-1}
+        best_gain = 0.0
+        best_b_idx = -1
+        best_left: List[int] = []
+        best_right: List[int] = []
+
+        for b_idx in range(n_behaviors):
+            bset = beh_sets[b_idx]
+            left_pe = [i for i in pe_indices if i not in bset]  # Behavior = N (0)
+            right_pe = [i for i in pe_indices if i in bset]     # Behavior = Y (1)
+
+            n_l = len(left_pe)
+            n_r = len(right_pe)
+            if n_l < min_samples_leaf or n_r < min_samples_leaf:
+                continue
+
+            mean_l = sum(tc_vals[i] for i in left_pe) / n_l
+            mean_r = sum(tc_vals[i] for i in right_pe) / n_r
+            # Variance reduction (SSE gain)
+            gain = (n_l * (mean_l - mean_val) ** 2) + (n_r * (mean_r - mean_val) ** 2)
+            if gain > best_gain:
+                best_gain = gain
+                best_b_idx = b_idx
+                best_left = left_pe
+                best_right = right_pe
+
+        if best_b_idx < 0:
+            leaf_data = {
+                "node_id": my_id,
+                "is_leaf": True,
+                "depth": depth,
+                "n_samples": n_samples,
+                "sample_pct": round(100.0 * n_samples / n_pe, 1),
+                "mean_tc": round(mean_val, 2),
+                "delta_vs_global": round(mean_val - global_mean, 2),
+                "path": path_conditions,
+                "pe_sample": [store.pe_ids[i] for i in pe_indices[:10]],
+            }
+            nodes_out.append(leaf_data)
+            leaves_out.append(leaf_data)
+            return my_id
+
+        importance_scores[best_b_idx] = importance_scores.get(best_b_idx, 0.0) + best_gain
+        b_meta = beh_info[best_b_idx]
+
+        # Reserve slot in nodes_out
+        placeholder = {
+            "node_id": my_id,
+            "is_leaf": False,
+            "depth": depth,
+            "n_samples": n_samples,
+            "sample_pct": round(100.0 * n_samples / n_pe, 1),
+            "mean_tc": round(mean_val, 2),
+            "delta_vs_global": round(mean_val - global_mean, 2),
+            "split_behavior_idx": best_b_idx,
+            "split_behavior_id": b_meta["id"],
+            "split_behavior_flow": b_meta["short_flow"],
+            "left_child_id": None,
+            "right_child_id": None,
+            "path": path_conditions,
+        }
+        nodes_out.append(placeholder)
+
+        cond_no = {
+            "behavior_idx": best_b_idx,
+            "behavior_id": b_meta["id"],
+            "short_flow": b_meta["short_flow"],
+            "present": False,
+            "label": f"{b_meta['id']} Assente (N)",
+        }
+        cond_yes = {
+            "behavior_idx": best_b_idx,
+            "behavior_id": b_meta["id"],
+            "short_flow": b_meta["short_flow"],
+            "present": True,
+            "label": f"{b_meta['id']} Presente (Y)",
+        }
+
+        left_id = _fit_node(best_left, depth + 1, path_conditions + [cond_no])
+        right_id = _fit_node(best_right, depth + 1, path_conditions + [cond_yes])
+        placeholder["left_child_id"] = left_id
+        placeholder["right_child_id"] = right_id
+        return my_id
+
+    _fit_node(list(range(n_pe)), 0, [])
+
+    # Sort leaves from slowest (bottleneck) to fastest
+    leaves_sorted = sorted(leaves_out, key=lambda x: x["mean_tc"], reverse=True)
+
+    # Normalize feature importances
+    tot_imp = sum(importance_scores.values()) or 1.0
+    feat_imp = [
+        {
+            "behavior_idx": b_idx,
+            "id": beh_info[b_idx]["id"],
+            "short_flow": beh_info[b_idx]["short_flow"],
+            "S": beh_info[b_idx]["S"],
+            "importance_pct": round(100.0 * score / tot_imp, 1),
+        }
+        for b_idx, score in sorted(importance_scores.items(), key=lambda kv: kv[1], reverse=True)
+    ]
+
+    explained_var = sum(importance_scores.values())
+    r2_score = (explained_var / total_ss) if total_ss > 0 else 0.0
+
+    return {
+        "status": "ok",
+        "cfg_idx": cfg_idx,
+        "cfg_label": cfg_label,
+        "max_depth": max_depth,
+        "min_samples_leaf": min_samples_leaf,
+        "global_mean_tc": round(global_mean, 2),
+        "r2_score": round(r2_score, 3),
+        "n_leaves": len(leaves_out),
+        "max_leaf_gap": round(leaves_sorted[0]["mean_tc"] - leaves_sorted[-1]["mean_tc"], 2) if leaves_sorted else 0.0,
+        "nodes": nodes_out,
+        "leaves_ranked": leaves_sorted,
+        "feature_importance": feat_imp,
+    }
+

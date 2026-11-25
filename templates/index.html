@@ -3,533 +3,446 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OCPM Big Data Analytics — Behavior &amp; PE Explorer</title>
-  <link rel="stylesheet" href="/static/style.css?v=7" />
-  <!-- Chart.js for Gaussian Distribution, Scatter & Pie Charts -->
+  <title>OCPM Behavior Explorer — Big Data Analytics</title>
+  <link rel="stylesheet" href="/static/style.css?v=15" />
+  <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <!-- Cytoscape.js + Dagre for Object-Centric Petri Nets & Behavior Sub-graphs -->
+  <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.min.js"></script>
 </head>
 <body>
 
-  <!-- TOP NAVIGATION BAR -->
+  <!-- TOP HEADER BAR -->
   <header class="topbar">
     <div class="brand-group">
-      <button class="sidebar-toggle-btn" id="btn-toggle-sidebar" title="Apri/Chiudi menu laterale">☰</button>
       <div class="brand-logo">OC</div>
       <div>
-        <h1 class="brand-title">Big Data OCPM Behavior Tool</h1>
+        <h1 class="brand-title">OCPM Behavior Analytics</h1>
         <div class="brand-subtitle" id="dataset-badge">Caricamento dataset in corso...</div>
       </div>
     </div>
 
+    <!-- HORIZONTAL TABS (Synchronized with Browser History Back/Forward) -->
+    <nav class="main-tabs-nav">
+      <button class="main-tab-btn active" data-tab="tab-page1">
+        📊 1. Situation Table &amp; Grafico
+      </button>
+      <button class="main-tab-btn" data-tab="tab-behaviors">
+        📋 2. Lista Behaviors
+      </button>
+      <button class="main-tab-btn" data-tab="tab-visual">
+        🕸️ 3. Mappa Visiva &amp; Relazioni Behaviors
+      </button>
+      <button class="main-tab-btn" data-tab="tab-abstractions">
+        🎛️ 4. Astrazioni (&gamma;)
+      </button>
+    </nav>
+
     <div class="global-controls">
       <div class="control-item">
-        <label for="select-cfg">Livello Astrazione (&gamma;):</label>
-        <select id="select-cfg" title="Seleziona la configurazione / livello di astrazione gamma"></select>
+        <label for="select-cfg">Astrazione (&gamma;):</label>
+        <select id="select-cfg" title="Seleziona il livello di astrazione"></select>
       </div>
-
       <div class="control-item">
-        <label for="select-kpi">KPI Target:</label>
-        <select id="select-kpi" title="Seleziona il KPI quantitativo"></select>
-      </div>
-
-      <div class="control-item">
-        <label for="select-unit-fmt">Formato TC:</label>
-        <select id="select-unit-fmt" title="Formato visualizzazione tempi">
-          <option value="pretty">Leggibile (g / h / min / s)</option>
-          <option value="raw">Valore Grezzo (secondi)</option>
+        <label for="select-unit-fmt">Unità TC:</label>
+        <select id="select-unit-fmt">
+          <option value="pretty">Giorni / Ore / Min</option>
+          <option value="raw">Secondi (grezzo)</option>
         </select>
       </div>
-
-      <button class="btn btn-outline" id="btn-open-loader" title="Cambia cartella di input o carica file CSV/PKL/SQLite">
-        📂 Sorgente Dati
-      </button>
+      <button class="btn btn-outline" id="btn-open-loader">📂 Dati</button>
     </div>
   </header>
 
-  <!-- APP SHELL: LEFT SIDEBAR + MAIN CONTENT -->
-  <div class="app-shell">
+  <main class="main-container">
 
-    <!-- LEFT SIDEBAR WITH SINGLE DROPDOWN NAVIGATION -->
-    <aside class="left-sidebar" id="left-sidebar">
+    <!-- =====================================================================
+         PAGINA 1: SOLO SITUATION TABLE & GRAFICO DEI BEHAVIORS (Clean & Focused)
+         ===================================================================== -->
+    <section id="tab-page1" class="tab-view">
+      <div class="page1-split-grid">
 
-      <!-- Menu a Tendina Unico per spostarsi tra le 4 Pagine -->
-      <div class="sidebar-dropdown-box">
-        <label for="nav-page-select" class="sidebar-label">🧭 Seleziona Pagina:</label>
-        <select id="nav-page-select" class="sidebar-select">
-          <option value="page-1">1. Situation Table &amp; Filtro PE</option>
-          <option value="page-2">2. Profilazione Behaviors</option>
-          <option value="page-3">3. Rete di Petri &amp; Ispezione</option>
-          <option value="page-4">4. Confronto Behaviors</option>
-        </select>
-      </div>
-
-      <!-- Riepilogo Filtro Attivo sempre visibile a sinistra -->
-      <div class="sidebar-status-card">
-        <div class="sidebar-status-title">🎯 Filtro Fasce Attivo</div>
-        <div class="sidebar-zones-summary" id="sidebar-zones-summary">
-          <span class="band-val low">Sotto media</span>
-          <span class="band-val mid">In media</span>
-          <span class="band-val high">Sopra media</span>
-        </div>
-        <div class="sidebar-status-meta" id="sidebar-selected-beh-info">
-          Behavior selezionato: <strong>B1</strong>
-        </div>
-      </div>
-
-    </aside>
-
-    <!-- MAIN WORKSPACE (Displays 1 Page at a time for clean exploration) -->
-    <main class="workspace">
-
-      <!-- =====================================================================
-           PAGINA 1: FASE 1 (SITUATION TABLE + FILTRO GAUSSIANO TRIPARTITO)
-           ===================================================================== -->
-      <section id="section-phase1" class="phase-section">
-        <div class="phase1-grid">
-
-          <!-- LEFT CARD: SITUATION TABLE (Mockup 2.2) -->
-          <div class="panel-card situation-card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Situation Table Interattiva (PE &times; B<sup>&gamma;</sup>)</h2>
-                <p class="card-subtitle">Lista delle Process Execution descritte dai Behaviors (Y/N) e relativi KPI</p>
-              </div>
-              <div class="header-actions">
-                <input type="text" id="pe-search" class="input-sm" placeholder="Cerca PE o ID ordine..." />
-                <select id="pe-sort-by" class="input-sm" title="Ordina le Process Execution">
-                  <option value="pe_idx">Ordina: ID PE</option>
-                  <option value="TC">Ordina: TC (Completion Time)</option>
-                  <option value="C">Ordina: C (Costo)</option>
-                  <option value="S">Ordina: S (N° Behaviors attivi)</option>
-                </select>
-                <button class="btn btn-sm" id="pe-sort-dir" data-dir="asc" title="Inverti ordine">▲ Asc</button>
-              </div>
-            </div>
-
-            <div class="situation-table-wrapper">
-              <table class="data-table situation-table" id="situation-table">
-                <thead id="situation-thead"></thead>
-                <tbody id="situation-tbody"></tbody>
-              </table>
-            </div>
-
-            <div class="card-footer situation-footer">
-              <div class="pagination-info" id="pe-pagination-info">Mostrando 0 - 0 di 0 PE</div>
-              <div class="pagination-controls">
-                <button class="btn btn-sm" id="pe-prev-page">◀ Prec</button>
-                <span id="pe-page-label" class="page-indicator">Pag. 1</span>
-                <button class="btn btn-sm" id="pe-next-page">Succ ▶</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- RIGHT CARD: GAUSSIAN KPI DISTRIBUTION & TRIPARTITE FILTER (Mockup 1.1 & 2.2) -->
-          <div class="panel-card filter-card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Filtra PE — Curva di Distribuzione del KPI</h2>
-                <p class="card-subtitle">Partizionamento statistico tripartito: Sotto media (Fast), In media, Sopra media (Slow)</p>
-              </div>
-            </div>
-
-            <!-- Filter Controls Bar (matching Mockup p.6: "Filtra per TC" + "Inserisci soglia 5%") -->
-            <div class="filter-controls-bar" style="justify-content: space-between;">
-              <div class="filter-field">
-                <label for="filter-kpi-select">Filtra per:</label>
-                <select id="filter-kpi-select" class="input-sm" style="min-width: 220px; font-weight: 700;"></select>
-              </div>
-
-              <div class="filter-field" id="threshold-pct-wrap">
-                <label for="input-threshold-pct">Inserisci soglia:</label>
-                <div class="input-addon-group">
-                  <input type="number" id="input-threshold-pct" class="input-sm input-num" value="5" min="0.5" max="90" step="0.5" />
-                  <span class="addon">%</span>
-                </div>
-                <span class="hint-text" id="tail-split-hint">(2.5% sx | 95.0% in media | 2.5% dx)</span>
-                <button class="btn btn-primary btn-sm" id="btn-apply-threshold">Applica</button>
-              </div>
-
-              <div class="filter-field hidden" id="binary-kpi-notice">
-                <span class="page-pill">KPI Binario Rilevato (0 / 1) — Seleziona il gruppo qui sotto</span>
-              </div>
-            </div>
-
-            <!-- Gaussian Chart Canvas -->
-            <div class="chart-container gaussian-chart-box">
-              <canvas id="gaussian-chart"></canvas>
-            </div>
-
-            <!-- Cut-off summary labels -->
-            <div class="cutoff-bar" id="cutoff-summary-bar">
-              <span class="cutoff-item zone-low-text"><span id="lbl-left-pct">2.5%</span> (Sotto media): &lt; <strong id="lbl-low-cut">-</strong></span>
-              <span class="cutoff-item zone-mid-text"><span id="lbl-kpi-mean-title">TC medio</span>: <strong id="lbl-mean-val">-</strong></span>
-              <span class="cutoff-item zone-high-text"><span id="lbl-right-pct">2.5%</span> (Sopra media): &gt; <strong id="lbl-high-cut">-</strong></span>
-            </div>
-
-            <!-- Interactive Tripartite Zone Selector (1, 2 or 3 bands selectable as in Mockup p.6-7) -->
-            <div class="zone-selector-box">
-              <div class="zone-selector-header">
-                <span>Seleziona 1, 2 o 3 fasce da analizzare (clicca sui pulsanti o sul grafico):</span>
-                <div class="quick-zone-btns">
-                  <button class="btn btn-xs" id="btn-select-all-zones">Tutte le fasce</button>
-                </div>
-              </div>
-              <div class="zone-pills-row">
-                <button class="zone-pill active" data-zone="low" id="pill-zone-low">
-                  <span class="zone-dot dot-low"></span>
-                  <div class="zone-pill-text">
-                    <strong id="pill-low-title">Sotto media</strong>
-                    <small id="pill-low-meta">Zona 1 (Fast) — 0 PE (0%)</small>
-                  </div>
-                </button>
-                <button class="zone-pill active" data-zone="mid" id="pill-zone-mid">
-                  <span class="zone-dot dot-mid"></span>
-                  <div class="zone-pill-text">
-                    <strong id="pill-mid-title">In media</strong>
-                    <small id="pill-mid-meta">Zona 2 (Mainstream) — 0 PE (0%)</small>
-                  </div>
-                </button>
-                <button class="zone-pill active" data-zone="high" id="pill-zone-high">
-                  <span class="zone-dot dot-high"></span>
-                  <div class="zone-pill-text">
-                    <strong id="pill-high-title">Sopra media</strong>
-                    <small id="pill-high-meta">Zona 3 (Slow) — 0 PE (0%)</small>
-                  </div>
-                </button>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </section>
-
-      <!-- =====================================================================
-           PAGINA 2: FASE 2 (BEHAVIORS PROFILING & MULTI-BAND TABLE - Mockup 2.1 & 2.2)
-           ===================================================================== -->
-      <section id="section-phase2" class="phase-section hidden">
-        <div class="panel-card behaviors-card">
-          <div class="card-header behaviors-header">
+        <!-- LEFT: SITUATION TABLE (Click any B1..BN column header or cell to open Behavior Pop-up) -->
+        <div class="panel-card">
+          <div class="card-header">
             <div>
-              <h2 class="card-title">Behaviors — Profilazione e Confronto Multi-Fascia</h2>
+              <h2 class="card-title">Situation Table (PE &times; Behaviors)</h2>
               <p class="card-subtitle">
-                Clicca sui badge delle fasce qui sotto per accendere/spegnere le fasce (1, 2 o 3). Clicca su un Behavior per aprire la <strong>Pagina 3 (Rete di Petri)</strong>, oppure spunta le checkbox e premi <strong>Confronta</strong>.
+                Clicca sull'intestazione di qualsiasi Behavior (<strong>B1, B2...</strong>) nella tabella per aprire il <strong>Pop-up con il Grafo del Behavior</strong>.
               </p>
             </div>
-
-            <div class="behaviors-toolbar">
-              <!-- Interactive Zone Toggle Badges right inside Page 2 -->
-              <div class="active-zones-badges" id="behaviors-active-badges"></div>
-
-              <div class="toolbar-right">
-                <label for="beh-sort-by">Ordina per:</label>
-                <select id="beh-sort-by" class="input-sm">
-                  <option value="S">Supporto (S)</option>
-                  <option value="TC">Completion Time medio (TC)</option>
-                  <option value="TC_comp">Complemento TC medio (TC_comp)</option>
-                  <option value="improvement">Miglioramento (TC_comp - TC)</option>
-                  <option value="id">ID Behavior (B1..BN)</option>
-                </select>
-
-                <select id="beh-sort-zone" class="input-sm" title="Fascia di riferimento per l'ordinamento">
-                  <option value="selected">Fascia Combinata</option>
-                  <option value="low">Fascia: TC sotto media</option>
-                  <option value="mid">Fascia: TC in media</option>
-                  <option value="high">Fascia: TC sopra media</option>
-                </select>
-
-                <button class="btn btn-sm" id="beh-sort-dir" data-dir="desc">▼ Desc</button>
-
-                <button class="btn btn-accent btn-sm" id="btn-compare-selected" disabled>
-                  ⚖️ Confronta (<span id="compare-count">0</span>)
-                </button>
-              </div>
+            <div class="header-actions">
+              <input type="text" id="pe-search" class="input-sm" placeholder="Cerca PE o ordine..." style="width:150px;" />
+              <select id="pe-sort-by" class="input-sm">
+                <option value="pe_idx">Ordina: ID PE</option>
+                <option value="TC">Ordina: TC (Tempo Completamento)</option>
+                <option value="S">Ordina: S (N° Behaviors attivi)</option>
+              </select>
+              <button class="btn btn-sm" id="pe-sort-dir" data-dir="asc">▲ Asc</button>
             </div>
           </div>
 
-          <!-- EXECUTIVE VISUAL DASHBOARD (Charts + Visual Zone Cards instead of numeric wall) -->
-          <div class="p2-executive-dashboard">
-
-            <!-- Row 1: 3 Visual Zone Cohort Cards (Green / Yellow / Red) with progress bars -->
-            <div class="p2-zone-cards-grid" id="p2-zone-cards-grid"></div>
-
-            <!-- Row 2: Two Interactive Executive Charts -->
-            <div class="p2-charts-grid">
-              <!-- Chart A: Diverging Impact Bar Chart (Bottlenecks vs Accelerators) -->
-              <div class="panel-card p2-chart-card">
-                <div class="p2-chart-header">
-                  <div>
-                    <h3 class="p2-chart-title" id="p2-impact-chart-title">🚨 Top Colli di Bottiglia vs ⚡ Acceleratori (Impatto sul KPI)</h3>
-                    <p class="p2-chart-sub">Differenza media (KPI<sub>comp</sub> &minus; KPI): in <strong>rosso</strong> i behaviors che rallentano, in <strong>verde</strong> quelli che velocizzano (clicca su una barra per aprire la Rete di Petri)</p>
-                  </div>
-                </div>
-                <div class="p2-chart-canvas-wrap">
-                  <canvas id="p2-impact-chart"></canvas>
-                </div>
-              </div>
-
-              <!-- Chart B: Stacked Zone Distribution across Top Behaviors -->
-              <div class="panel-card p2-chart-card">
-                <div class="p2-chart-header">
-                  <div>
-                    <h3 class="p2-chart-title">📊 Distribuzione Supporto (S) dei Top Behaviors nelle Fasce</h3>
-                    <p class="p2-chart-sub">Volume di Process Execution per ciascun Behavior ripartito tra Sotto media (verde), In media (giallo) e Sopra media (rosso)</p>
-                  </div>
-                </div>
-                <div class="p2-chart-canvas-wrap">
-                  <canvas id="p2-support-chart"></canvas>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          <!-- BEHAVIORS TABLE (Clean Visual Bars by default + optional toggle for multi-number detail) -->
-          <div class="p2-table-section-header">
-            <div style="display:flex;align-items:center;gap:10px;">
-              <h3 style="font-size:14px;font-weight:800;">Elenco Completo Behaviors</h3>
-              <span class="muted-text" id="p2-table-count-label"></span>
-            </div>
-            <div class="btn-group" role="group">
-              <button class="btn btn-xs active" id="btn-p2-mode-visual">📊 Vista Visuale (Barre)</button>
-              <button class="btn btn-xs" id="btn-p2-mode-numeric">🔢 Vista Numerica per Fascia</button>
-            </div>
-          </div>
-
-          <div class="behaviors-table-wrapper">
-            <table class="data-table behaviors-table" id="behaviors-table">
-              <thead>
-                <tr>
-                  <th style="width: 44px; text-align: center;">
-                    <input type="checkbox" id="chk-select-all-beh" title="Seleziona/Deseleziona i primi 2" />
-                  </th>
-                  <th style="width: 70px;">Id</th>
-                  <th>Flusso Sintetico Attività</th>
-                  <th>Oggetti</th>
-                  <th style="min-width: 190px;">Supporto (S) &amp; Ripartizione Fasce</th>
-                  <th class="metric-col" id="th-p2-kpi-mean">Media con B</th>
-                  <th class="metric-col" id="th-p2-kpi-comp">Media senza B</th>
-                  <th style="min-width: 200px;" id="th-p2-kpi-imp">Impatto (Rallenta vs Velocizza)</th>
-                  <th style="width: 110px; text-align: center;">Rete</th>
-                </tr>
-              </thead>
-              <tbody id="behaviors-tbody"></tbody>
+          <div class="situation-table-wrapper page1-sit-height">
+            <table class="data-table situation-table" id="situation-table">
+              <thead id="situation-thead"></thead>
+              <tbody id="situation-tbody"></tbody>
             </table>
           </div>
-        </div>
-      </section>
 
-      <!-- =====================================================================
-           PAGINA 3: FASE 3 (SINGLE BEHAVIOR INSPECTION & SIDE-BY-SIDE COMPARISON)
-           ===================================================================== -->
-      <section id="section-phase3" class="phase-section hidden">
-        <div class="page-banner">
-          <div>
-            <h2 class="page-heading" id="detail-title">Behavior B1</h2>
-          </div>
-          <div class="banner-actions">
-            <label for="select-jump-behavior" style="font-size:12.5px;font-weight:600;">Behavior:</label>
-            <select id="select-jump-behavior" class="input-sm"></select>
-
-            <label for="select-detail-kpi" style="font-size:12.5px;font-weight:600;margin-left:6px;">KPI Analizzato:</label>
-            <select id="select-detail-kpi" class="input-sm" style="font-weight:700;"></select>
-          </div>
-        </div>
-
-        <!-- SUB-VIEW 3.1: SINGLE BEHAVIOR DETAIL (Clean & Focused Layout as in Mockup p.4) -->
-        <div class="panel-card detail-card" id="single-behavior-panel">
-          <div class="card-header">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span class="beh-id-badge" id="det-badge-id" style="font-size:14px;padding:4px 10px;">B1</span>
-              <span id="detail-subtitle" style="font-size:13px;color:var(--text-secondary);font-weight:600;"></span>
-            </div>
-            <div class="header-actions">
-              <div class="btn-group" role="group">
-                <button class="btn btn-sm active" id="btn-mode-ocpn">Rete di Petri (OCPN)</button>
-                <button class="btn btn-sm" id="btn-mode-dag">Grafo Diretto (DAG)</button>
-              </div>
-              <button class="btn btn-sm" id="btn-fit-graph" title="Centra e adatta il grafo">🔍 Adatta</button>
-              <button class="btn btn-sm" id="btn-toggle-sheet" title="Mostra/Nascondi dettagli testuali">ℹ️ Dettagli Testuali</button>
+          <div class="card-footer">
+            <div id="pe-pagination-info">Mostrando 0 - 0 di 0 PE</div>
+            <div class="pagination-controls">
+              <button class="btn btn-sm" id="pe-prev-page">◀ Prec</button>
+              <span id="pe-page-label" class="page-indicator">Pag. 1</span>
+              <button class="btn btn-sm" id="pe-next-page">Succ ▶</button>
             </div>
           </div>
-
-          <!-- Clean 2-Column Layout: Left (4 KPIs + Compact Scatter + Small Hollow Ring) | Right (Large Petri Net) -->
-          <div class="detail-mockup-grid">
-
-            <!-- LEFT: 4 KPI Cards + Scatter Plot + Compact Hollow Ring (Click to Zoom) -->
-            <div class="detail-left-col">
-              <div class="detail-4kpi-grid">
-                <div class="mini-kpi-box">
-                  <span class="mini-kpi-label">Support (S)</span>
-                  <strong class="mini-kpi-val" id="det-kpi-support">-</strong>
-                  <small class="mini-kpi-sub" id="det-kpi-support-pct">-</small>
-                </div>
-                <div class="mini-kpi-box">
-                  <span class="mini-kpi-label" id="det-lbl-mean-kpi">Mean TC</span>
-                  <strong class="mini-kpi-val" id="det-kpi-tc">-</strong>
-                  <small class="mini-kpi-sub">Con <span class="det-b-ref">B1</span></small>
-                </div>
-                <div class="mini-kpi-box">
-                  <span class="mini-kpi-label" id="det-lbl-without-kpi">TC w/out B1</span>
-                  <strong class="mini-kpi-val" id="det-kpi-tc-comp">-</strong>
-                  <small class="mini-kpi-sub">Senza <span class="det-b-ref">B1</span></small>
-                </div>
-                <div class="mini-kpi-box">
-                  <span class="mini-kpi-label" id="det-lbl-diff-kpi">TC<sub>comp</sub> - TC</span>
-                  <strong class="mini-kpi-val" id="det-kpi-imp">-</strong>
-                  <small class="mini-kpi-sub" id="det-kpi-imp-tag">Differenza media</small>
-                </div>
-              </div>
-
-              <!-- Scatter Chart wrt Selected KPI (Clickable to Zoom) -->
-              <div class="detail-chart-card zoomable-card" id="card-zoom-scatter" title="Clicca per ingrandire il grafico">
-                <div class="chart-card-header-mini">
-                  <span class="chart-card-title" id="det-scatter-title">PE per TC (Con vs Senza Behavior)</span>
-                  <span class="zoom-hint">🔍 Clicca per zoom</span>
-                </div>
-                <div class="chart-box-sm">
-                  <canvas id="detail-scatter-chart"></canvas>
-                </div>
-              </div>
-
-              <!-- Compact Hollow Ring / Donut Chart (Small, thin colored border, Clickable to Zoom) -->
-              <div class="detail-chart-card zoomable-card ring-card-compact" id="card-zoom-ring" title="Clicca per ingrandire l'anello delle fasce">
-                <div class="ring-compact-layout">
-                  <div class="ring-canvas-mini">
-                    <canvas id="detail-pie-chart"></canvas>
-                  </div>
-                  <div class="ring-compact-info">
-                    <div class="chart-card-title" style="text-align:left;margin-bottom:4px;" id="det-ring-title">Fasce PE (TC)</div>
-                    <div class="ring-mini-legend" id="det-ring-legend"></div>
-                    <span class="zoom-hint" style="margin-top:4px;display:inline-block;">🔍 Clicca per ingrandire</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- RIGHT: Large Interactive Object-Centric Petri Net (Cytoscape) -->
-            <div class="detail-right-col">
-              <div class="petri-canvas-wrapper petri-canvas-large">
-                <div class="petri-legend">
-                  <span class="legend-item"><span class="legend-rect"></span> Attività (Transizione)</span>
-                  <span class="legend-item"><span class="legend-circle"></span> Oggetto (Posto)</span>
-                  <span class="legend-item"><span class="legend-arc-multi">━━</span> Molteplicità (*)</span>
-                </div>
-                <div id="detail-cy" class="cy-canvas"></div>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
-      <!-- =====================================================================
-           PAGINA 4: FASE 4 (CONFRONTO BEHAVIORS SIDE-BY-SIDE)
-           ===================================================================== -->
-      <section id="section-phase4" class="phase-section hidden">
-        <div class="page-banner">
-          <div>
-            <h2 class="page-heading">⚖️ Confronto Behaviors Side-by-Side</h2>
-            <p class="card-subtitle" style="margin: 0; color: #64748b;">
-              Confronto strutturale delle Reti di Petri e dei relativi KPI tra i comportamenti selezionati
-            </p>
-          </div>
-          <div class="banner-actions">
-            <button class="btn btn-outline btn-sm" id="btn-nav-to-page2">➔ Vai a Tabella Behaviors</button>
-            <button class="btn btn-sm" id="btn-clear-selection" title="Deseleziona tutti i behaviors">✕ Svuota Selezione</button>
-          </div>
         </div>
 
-        <!-- STATO VUOTO / WARNING: Nessun Behavior selezionato (o meno di 2) -->
-        <div class="empty-state-box" id="compare-empty-state">
-          <div class="empty-state-icon">⚠️</div>
-          <div class="empty-state-badge">Attenzione / Nessuna Selezione</div>
-          <h3 class="empty-state-title">Nessun Behavior selezionato per il confronto</h3>
-          <p class="empty-state-desc">
-            Non hai ancora selezionato i comportamenti da confrontare. Per avviare l'analisi comparativa e visualizzare le reti di Petri affiancate è necessario selezionare <strong>almeno 2 behaviors</strong> tramite le caselle di spunta nella tabella.
-          </p>
-          <button class="btn btn-primary btn-md" id="btn-empty-goto-page2" style="font-weight: 700; padding: 10px 22px; cursor: pointer;">
-            ➔ Vai a Profilazione Behaviors per Selezionarli
-          </button>
-        </div>
-
-        <!-- CONTENITORE CONFRONTO ATTIVO: Mostrato quando ci sono 2+ behaviors -->
-        <div class="panel-card compare-card hidden" id="compare-content-container">
+        <!-- RIGHT: BEHAVIOR-CENTRIC DISTRIBUTION CHART + 3 CLICKABLE ZONES -->
+        <div class="panel-card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Analisi Comparativa Reti &amp; KPI</h2>
+              <h2 class="card-title">Distribuzione dei Behaviors per TC Medio</h2>
               <p class="card-subtitle">
-                In verde le attività condivise, in giallo quelle esclusive di ciascun Behavior
+                Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti). Clicca su una fascia o sul pulsante in basso per aprire la <strong>Lista dei Behaviors</strong>.
               </p>
             </div>
             <div class="header-actions">
-              <div class="btn-group" role="group">
-                <button class="btn btn-sm active" id="btn-compare-mode-ocpn">Rete di Petri (OCPN)</button>
-                <button class="btn btn-sm" id="btn-compare-mode-dag">Grafo Diretto (DAG)</button>
+              <label for="input-beh-threshold" style="font-size:12px;font-weight:700;">Soglia code:</label>
+              <div class="input-addon-group">
+                <input type="number" id="input-beh-threshold" class="input-sm input-num" value="20" min="4" max="80" step="2" />
+                <span class="addon">%</span>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-apply-beh-threshold">Applica</button>
+            </div>
+          </div>
+
+          <div class="page1-chart-body">
+            <div class="beh-chart-box">
+              <canvas id="beh-distribution-chart"></canvas>
+            </div>
+
+            <div class="hint-text" id="beh-tail-hint" style="text-align:center;margin:4px 0 8px 0;">
+              (10% Behaviors Veloci | 80% Behaviors Medi | 10% Behaviors Lenti)
+            </div>
+
+            <div class="beh-zones-col">
+              <div class="zone-filter-title">Seleziona 1, 2 o 3 fasce di Behaviors da esplorare:</div>
+
+              <button class="beh-zone-card active" data-zone="low" id="bcard-low">
+                <div class="bzc-head">
+                  <span class="bzc-badge low">🟢 Zona 1 — Behaviors Veloci (TC Sotto Media)</span>
+                  <strong id="bzc-low-count">0 Behaviors</strong>
+                </div>
+                <div class="bzc-stats">
+                  <span>TC Medio: <strong id="bzc-low-tc">-</strong></span>
+                  <span>Supporto Medio: <strong id="bzc-low-s">-</strong></span>
+                </div>
+              </button>
+
+              <button class="beh-zone-card active" data-zone="mid" id="bcard-mid">
+                <div class="bzc-head">
+                  <span class="bzc-badge mid">🟡 Zona 2 — Behaviors Standard (TC In Media)</span>
+                  <strong id="bzc-mid-count">0 Behaviors</strong>
+                </div>
+                <div class="bzc-stats">
+                  <span>TC Medio: <strong id="bzc-mid-tc">-</strong></span>
+                  <span>Supporto Medio: <strong id="bzc-mid-s">-</strong></span>
+                </div>
+              </button>
+
+              <button class="beh-zone-card active" data-zone="high" id="bcard-high">
+                <div class="bzc-head">
+                  <span class="bzc-badge high">🔴 Zona 3 — Behaviors Lenti / Colli di Bottiglia (TC Sopra Media)</span>
+                  <strong id="bzc-high-count">0 Behaviors</strong>
+                </div>
+                <div class="bzc-stats">
+                  <span>TC Medio: <strong id="bzc-high-tc">-</strong></span>
+                  <span>Supporto Medio: <strong id="bzc-high-s">-</strong></span>
+                </div>
+              </button>
+
+              <div class="bzc-actions" style="margin-top:6px;">
+                <button class="btn btn-xs" id="btn-reset-beh-zones">Seleziona Tutte</button>
+                <button class="btn btn-primary" id="btn-goto-behaviors-list">
+                  📋 Vedi Lista Behaviors Filtrati ➔
+                </button>
               </div>
             </div>
           </div>
-
-          <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
-          <div class="compare-grid" id="compare-grid"></div>
         </div>
-      </section>
 
-      <!-- ZOOM MODAL FOR RING / SCATTER CHARTS & TEXTUAL DETAILS -->
-      <div class="modal-overlay hidden" id="chart-zoom-modal">
-        <div class="modal-dialog" style="max-width: 720px;">
-          <div class="modal-header">
-            <h3 id="zoom-modal-title">Dettaglio</h3>
-            <button class="btn-close" id="btn-close-zoom-modal">✕</button>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         PAGINA 2: LISTA BEHAVIORS (Accessible via click, browser Back button returns to Page 1)
+         ===================================================================== -->
+    <section id="tab-behaviors" class="tab-view hidden">
+      <div class="panel-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">📋 Lista dei Behaviors Estratti</h2>
+            <p class="card-subtitle">
+              Clicca su qualsiasi Behavior nella lista per aprire il <strong>Pop-up con il Grafo esplicito e i KPI</strong>. Usa la freccia <strong>← Indietro</strong> del browser per tornare alla schermata precedente.
+            </p>
           </div>
-          <div class="modal-body" style="align-items:center;">
-            <div id="zoom-chart-box" style="width:100%;height:360px;position:relative;">
-              <canvas id="zoom-modal-canvas"></canvas>
-            </div>
-            <div id="zoom-modal-details" style="width:100%;margin-top:8px;"></div>
-            <!-- Parametric Sheet inside Modal when "Dettagli Testuali" is clicked -->
-            <div class="parametric-sheet hidden" id="detail-parametric-sheet" style="width:100%;"></div>
+          <div class="header-actions">
+            <div id="active-zones-pills-bar" style="display:flex;gap:6px;margin-right:8px;"></div>
+            <input type="text" id="beh-search" class="input-sm" placeholder="Cerca attività o ID..." style="width:165px;" />
+            <select id="beh-sort-by" class="input-sm">
+              <option value="S">Ordina: Supporto (S)</option>
+              <option value="TC">Ordina: Tempo Medio (TC)</option>
+              <option value="improvement">Ordina: Impatto (TC_comp - TC)</option>
+              <option value="id">Ordina: ID (B1..BN)</option>
+            </select>
+            <button class="btn btn-sm" id="beh-sort-dir" data-dir="desc">▼ Desc</button>
+            <button class="btn btn-accent btn-sm" id="btn-open-compare" disabled>
+              ⚖️ Confronta Selezionati (<span id="compare-count">0</span>)
+            </button>
           </div>
+        </div>
+
+        <div class="behaviors-table-wrapper" style="max-height: 580px;">
+          <table class="data-table behaviors-table" id="behaviors-table">
+            <thead>
+              <tr>
+                <th style="width:40px;text-align:center;">✓</th>
+                <th style="width:70px;">ID</th>
+                <th>Sequenza Attività &amp; Oggetti Coinvolti</th>
+                <th style="width:160px;">Supporto (S)</th>
+                <th style="width:130px;">TC Medio (con B)</th>
+                <th style="width:130px;">TC senza B (TC<sub>comp</sub>)</th>
+                <th style="width:185px;">Impatto su TC (TC<sub>comp</sub> &minus; TC)</th>
+                <th style="width:110px;text-align:center;">Grafo</th>
+              </tr>
+            </thead>
+            <tbody id="behaviors-tbody"></tbody>
+          </table>
         </div>
       </div>
 
-    </main>
+      <!-- INLINE COMPARISON PANEL (When 2+ Behaviors are checked and "Confronta" is clicked) -->
+      <div class="panel-card hidden" id="compare-inline-panel">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">⚖️ Confronto Diretto tra i Behaviors Selezionati</h2>
+            <p class="card-subtitle">In <strong>verde</strong> le attività in comune, in <strong>giallo</strong> le attività esclusive di ciascun Behavior</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-sm" id="btn-clear-compare">✕ Chiudi Confronto</button>
+          </div>
+        </div>
+        <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
+        <div class="compare-grid" id="compare-grid"></div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         PAGINA 3: MAPPA VISIVA & RELAZIONI TRA BEHAVIORS (100% Graphical:
+                   Network Graph of Co-Occurrences + 4-Quadrant Bubble Chart)
+         ===================================================================== -->
+    <section id="tab-visual" class="tab-view hidden">
+      <div class="visual-analysis-grid">
+
+        <!-- LEFT CARD: FOCAL EGO-NETWORK GRAPH (Crystal-clear Star Graph around 1 Focal Behavior) -->
+        <div class="panel-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🎯 1. Grafo Focale delle Relazioni (Effetto Domino sul TC)</h2>
+              <p class="card-subtitle">
+                Mostra al centro il Behavior selezionato e intorno i <strong>Top Behaviors che si verificano insieme a lui</strong> nelle stesse Process Execution. Clicca su un nodo vicino per spostare il focus su di esso!
+              </p>
+            </div>
+            <div class="header-actions">
+              <label for="select-focal-beh" style="font-size:12px;font-weight:700;">Behavior al Centro:</label>
+              <select id="select-focal-beh" class="input-sm" style="max-width:210px;font-weight:700;"></select>
+              <label for="select-focal-topn" style="font-size:12px;font-weight:700;">Mostra:</label>
+              <select id="select-focal-topn" class="input-sm">
+                <option value="4">Top 4 legami</option>
+                <option value="5" selected>Top 5 legami</option>
+                <option value="7">Top 7 legami</option>
+              </select>
+              <button class="btn btn-primary btn-xs" id="btn-inspect-focal-beh" title="Apri il Pop-up con il Grafo delle Attività del Behavior centrale">
+                🔍 Grafo Attività
+              </button>
+            </div>
+          </div>
+
+          <div class="visual-legend-strip">
+            <span style="font-weight:700;">Blocchi:</span>
+            <button type="button" class="vis-zone-filter active" data-zone="low"><span class="dot-legend low"></span> Veloci ✓</button>
+            <button type="button" class="vis-zone-filter active" data-zone="mid"><span class="dot-legend mid"></span> Medi ✓</button>
+            <button type="button" class="vis-zone-filter active" data-zone="high"><span class="dot-legend high"></span> Colli di Bottiglia (Lenti) ✓</button>
+            <span style="margin-left:8px;font-weight:700;">Frecce:</span>
+            <span style="color:#dc2626;font-weight:700;">➔ Rossa = Insieme peggiorano il TC</span>
+            <span style="color:#2563eb;font-weight:700;">➔ Blu = TC stabile o migliore</span>
+            <span class="muted-text">━━ Spessore = % volte insieme</span>
+          </div>
+
+          <div class="network-canvas-box">
+            <div id="beh-network-cy" class="cy-canvas"></div>
+            <div id="net-hover-tooltip" class="net-hover-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT CARD: 4-QUADRANT STRATEGIC BUBBLE MAP (Chart.js) -->
+        <div class="panel-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🫧 2. Mappa Strategica a Bolle (4 Quadranti: Tempo TC vs Supporto S)</h2>
+              <p class="card-subtitle">
+                Individua a colpo d'occhio dove si posizionano i Behaviors rispetto alle medie aziendali (linee tratteggiate). Clicca su qualsiasi bolla per aprire il Grafo del Behavior.
+              </p>
+            </div>
+          </div>
+
+          <div class="visual-legend-strip">
+            <span class="band-val high">Quadrante Alto-Dx: 🚨 Critici (Frequenti &amp; Lenti)</span>
+            <span class="band-val low">Quadrante Alto-Sx: 🚀 Pilastri Veloci (Frequenti &amp; Rapidi)</span>
+            <span class="band-val mid">Quadrante Basso-Dx: ⚠️ Anomalie Rare (Rari &amp; Lenti)</span>
+          </div>
+
+          <div class="bubble-canvas-box">
+            <canvas id="beh-quadrant-chart"></canvas>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         PAGINA 4: ESPLORAZIONE LIVELLI DI ASTRAZIONE (GAMMA)
+         ===================================================================== -->
+    <section id="tab-abstractions" class="tab-view hidden">
+      <div class="panel-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🎛️ Esplorazione dei Livelli di Astrazione (&gamma;)</h2>
+            <p class="card-subtitle">
+              Confronta come cambia il numero di Behaviors estratti al variare degli attributi scelti per ciascun tipo di oggetto. Clicca su una riga per attivare quella configurazione.
+            </p>
+          </div>
+        </div>
+
+        <div class="abstraction-hierarchies-bar" id="abstraction-hierarchies-bar"></div>
+
+        <div class="behaviors-table-wrapper" style="max-height: 540px;">
+          <table class="data-table" id="abstractions-table">
+            <thead>
+              <tr>
+                <th style="width:70px;">ID &gamma;</th>
+                <th>Combinazione Livelli (Tupla &gamma;)</th>
+                <th>Attributi Oggetto Selezionati</th>
+                <th style="text-align:center;">N° Behaviors Estratti</th>
+                <th style="text-align:center;">Classi di Equivalenza (K)</th>
+                <th style="text-align:center;">Compressione</th>
+                <th style="width:140px;text-align:center;">Azione</th>
+              </tr>
+            </thead>
+            <tbody id="abstractions-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =====================================================================
+       POP-UP MODAL: SINGLE BEHAVIOR GRAPH & KPIs (Opened from Situation Table,
+       Behaviors List, or Regression Tree; synced with window.history!)
+       ===================================================================== -->
+  <div class="modal-overlay hidden" id="behavior-popup-modal">
+    <div class="modal-dialog modal-behavior-xl">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="beh-id-badge" id="insp-badge-id" style="background:#3b82f6;font-size:14px;padding:3px 10px;">B1</span>
+          <div>
+            <h3 id="insp-title" style="font-size:15.5px;font-weight:800;">Struttura del Behavior</h3>
+            <div id="insp-subtitle" style="font-size:11.5px;color:#cbd5e1;"></div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-xs btn-outline" id="btn-fit-dag" title="Centra e adatta il grafo">🔍 Adatta Grafo</button>
+          <button class="btn-close" id="btn-close-beh-popup" title="Chiudi (oppure premi Indietro nel browser)">✕</button>
+        </div>
+      </div>
+
+      <!-- 4 KPI Strip (Support S and Completion Time TC) -->
+      <div class="insp-kpi-bar">
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">Supporto (S)</span>
+          <strong class="insp-kpi-val" id="insp-val-s">-</strong>
+        </div>
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">TC Medio (con <span class="b-ref">B1</span>)</span>
+          <strong class="insp-kpi-val" id="insp-val-tc">-</strong>
+        </div>
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">TC senza <span class="b-ref">B1</span> (TC<sub>comp</sub>)</span>
+          <strong class="insp-kpi-val" id="insp-val-tc-comp">-</strong>
+        </div>
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">Impatto (TC<sub>comp</sub> &minus; TC)</span>
+          <strong class="insp-kpi-val" id="insp-val-imp">-</strong>
+        </div>
+      </div>
+
+      <!-- Explicit Legend -->
+      <div class="dag-readable-legend">
+        <span><strong>Guida alla lettura del Grafo:</strong></span>
+        <span class="leg-pill">🟦 Riquadro = Attività eseguita + Oggetti coinvolti</span>
+        <span class="leg-pill">➔ Freccia = Passaggio dell'oggetto da un'attività alla successiva</span>
+        <span class="leg-pill"><strong>singolo (1)</strong> = 1 oggetto | <strong>molti (*)</strong> = più oggetti</span>
+      </div>
+
+      <!-- Large Direct Graph Canvas -->
+      <div class="dag-canvas-box" style="height: 360px;">
+        <div id="insp-cy" class="cy-canvas"></div>
+      </div>
+
+      <!-- Plain-language step explanation + Hollow Ring Donut -->
+      <div class="insp-bottom-summary">
+        <div class="insp-steps-list" id="insp-steps-explanation"></div>
+        <div class="insp-mini-ring-box">
+          <div style="width:74px;height:74px;position:relative;flex-shrink:0;">
+            <canvas id="detail-pie-chart"></canvas>
+          </div>
+          <div id="det-ring-legend" class="ring-mini-legend"></div>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- MODAL FOR DATA SOURCE SELECTION / FILE UPLOAD -->
+  <!-- MODAL FOR DATA SOURCE SELECTION -->
   <div class="modal-overlay hidden" id="loader-modal">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3>📂 Configura Sorgente Dati (CSV + SQLite OCEL + PKL Behaviors)</h3>
+        <h3>📂 Configura Sorgente Dati (PKL + CSV + SQLite OCEL)</h3>
         <button class="btn-close" id="btn-close-modal">✕</button>
       </div>
       <div class="modal-body">
         <div class="modal-section">
-          <h4>1. Carica da Percorso Cartella Locale</h4>
-          <p class="muted-text">Indica la directory contenente i file generati dal tool di estrazione (`.pkl`, `.csv`, `.sqlite`):</p>
+          <h4>1. Carica da Percorso Cartella</h4>
           <div class="folder-input-row">
-            <input type="text" id="input-folder-path" class="input-full" placeholder="Es. C:\...\tool_big_data\esempi csv" />
-            <button class="btn btn-primary" id="btn-load-folder">Carica Cartella</button>
+            <input type="text" id="input-folder-path" class="input-full" />
+            <button class="btn btn-primary" id="btn-load-folder">Carica</button>
           </div>
         </div>
-
         <hr class="modal-divider" />
-
         <div class="modal-section">
-          <h4>2. Oppure Carica i File via Browser</h4>
-          <p class="muted-text">Seleziona contemporaneamente il file `.pkl`, i file `.csv` e il database `.sqlite`:</p>
-          <input type="file" id="input-upload-files" multiple accept=".pkl,.csv,.sqlite,.db" class="file-picker" />
-          <button class="btn btn-accent" id="btn-upload-files" style="margin-top: 10px;">Carica File Selezionati</button>
+          <h4>2. Carica File dal Computer</h4>
+          <input type="file" id="input-upload-files" multiple accept=".pkl,.csv,.sqlite,.db" />
+          <button class="btn btn-accent" id="btn-upload-files" style="margin-top:8px;">Upload</button>
         </div>
-
         <div id="loader-status-msg" class="status-msg"></div>
       </div>
     </div>
   </div>
 
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=18"></script>
 </body>
 </html>
