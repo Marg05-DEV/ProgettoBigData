@@ -59,23 +59,34 @@ const state = {
 };
 
 const OBJECT_PALETTE = [
-  { bg: "#dbeafe", border: "#2563eb", text: "#1e3a8a" },
-  { bg: "#fef3c7", border: "#d97706", text: "#78350f" },
-  { bg: "#dcfce7", border: "#16a34a", text: "#14532d" },
-  { bg: "#f3e8ff", border: "#9333ea", text: "#581c87" },
-  { bg: "#ffe4e6", border: "#e11d48", text: "#881337" },
+  { bg: "#dbeafe", border: "#2563eb", text: "#1e3a8a" }, // Blue
+  { bg: "#ffedd5", border: "#ea580c", text: "#7c2d12" }, // Orange
+  { bg: "#dcfce7", border: "#16a34a", text: "#14532d" }, // Green
+  { bg: "#f3e8ff", border: "#9333ea", text: "#581c87" }, // Purple
+  { bg: "#ffe4e6", border: "#e11d48", text: "#881337" }, // Rose / Red
+  { bg: "#ccfbf1", border: "#0d9488", text: "#134e4a" }, // Teal
+  { bg: "#fef9c3", border: "#ca8a04", text: "#713f12" }, // Gold
+  { bg: "#e0e7ff", border: "#4f46e5", text: "#312e81" }, // Indigo
+  { bg: "#fae8ff", border: "#c026d3", text: "#701a75" }, // Fuchsia
+  { bg: "#cffafe", border: "#0891b2", text: "#164e63" }, // Cyan
 ];
 
+const _objColorCache = new Map();
+
 function getObjectColor(objType) {
-  if (!objType) return OBJECT_PALETTE[0];
+  const key = String(objType || "").trim();
+  if (!key) return OBJECT_PALETTE[0];
+  if (_objColorCache.has(key)) return _objColorCache.get(key);
+
   const types = (state.meta && state.meta.types) || [];
-  let idx = types.indexOf(objType);
+  let idx = types.indexOf(key);
   if (idx < 0) {
-    let h = 0;
-    for (let i = 0; i < objType.length; i++) h = (h * 31 + objType.charCodeAt(i)) | 0;
-    idx = Math.abs(h);
+    // Assign next unused palette slot deterministically so different objects always get distinct colors!
+    idx = _objColorCache.size;
   }
-  return OBJECT_PALETTE[idx % OBJECT_PALETTE.length];
+  const color = OBJECT_PALETTE[idx % OBJECT_PALETTE.length];
+  _objColorCache.set(key, color);
+  return color;
 }
 
 function formatTC(val) {
@@ -698,6 +709,86 @@ function closeBehaviorPopup(recordHistory = true) {
   }
 }
 
+function escapeXml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
+  const actRaw = String(ele.data("activity") || ele.data("label") || "EVENTO");
+  const actTitle = actRaw.toUpperCase();
+  const objs = ele.data("objects") || [];
+  const rows = objs.length > 0 ? objs : [{ type: "nessun oggetto", cardinality: "-" }];
+
+  // Header & Border theme (Default Blue, Green if shared in comparison, Amber if exclusive in comparison)
+  let headerBg = "#1e40af";
+  let cardBorder = "#1d4ed8";
+  if (exclSet.has(actRaw)) {
+    headerBg = "#d97706";
+    cardBorder = "#b45309";
+  } else if (sharedSet.has(actRaw)) {
+    headerBg = "#15803d";
+    cardBorder = "#166534";
+  }
+
+  const maxObjLen = Math.max(...rows.map((o) => String(o.type || "").length), 8);
+  const w = Math.max(215, Math.min(295, Math.max(actTitle.length * 8.5 + 32, maxObjLen * 7.5 + 125)));
+  const headerH = 34;
+  const rowH = 27;
+  const padBottom = 6;
+  const h = headerH + rows.length * rowH + padBottom;
+
+  let rowsSvg = "";
+  rows.forEach((obj, i) => {
+    const ry = headerH + i * rowH;
+    const oType = String(obj.type || "");
+    const card = String(obj.cardinality || "1");
+    const isMulti = card.includes("*");
+    const cardText = card === "-" ? "-" : isMulti ? "molti (*)" : "singolo (1)";
+    const pal = getObjectColor(oType);
+
+    // Subtle row separator line
+    const sepLine =
+      i > 0
+        ? `<line x1="8" y1="${ry}" x2="${w - 8}" y2="${ry}" stroke="#e2e8f0" stroke-width="1"/>`
+        : "";
+
+    // Left colored pill for the object name + Right cardinality badge
+    const pillW = Math.min(w - 102, Math.max(58, oType.length * 7.2 + 24));
+    rowsSvg += `
+      ${sepLine}
+      <!-- Colored Object Pill (Distinct color per Object!) -->
+      <rect x="10" y="${ry + 4}" width="${pillW}" height="19" rx="5" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.3"/>
+      <circle cx="19" cy="${ry + 13.5}" r="3.8" fill="${pal.border}"/>
+      <text x="27" y="${ry + 17.5}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="${pal.text}">${escapeXml(oType)}</text>
+      <!-- Cardinality Badge on the right -->
+      <rect x="${w - 82}" y="${ry + 4.5}" width="72" height="18" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="${w - 46}" y="${ry + 17}" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#334155">${escapeXml(cardText)}</text>
+    `;
+  });
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <!-- Card Body -->
+    <rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="8" fill="#ffffff" stroke="${cardBorder}" stroke-width="2.5"/>
+    <!-- UML Class Header Compartment (Event / Activity Name) -->
+    <path d="M 1.5 9.5 Q 1.5 1.5 9.5 1.5 L ${w - 9.5} 1.5 Q ${w - 1.5} 1.5 ${w - 1.5} 9.5 L ${w - 1.5} ${headerH} L 1.5 ${headerH} Z" fill="${headerBg}"/>
+    <text x="${w / 2}" y="22" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" letter-spacing="0.4">${escapeXml(actTitle)}</text>
+    <line x1="1.5" y1="${headerH}" x2="${w - 1.5}" y2="${headerH}" stroke="${cardBorder}" stroke-width="2"/>
+    <!-- UML Attributes Compartment (Objects & Cardinalities) -->
+    ${rowsSvg}
+  </svg>`;
+
+  return {
+    uri: "data:image/svg+xml;utf8," + encodeURIComponent(svg),
+    width: w,
+    height: h,
+  };
+}
+
 function buildExplicitDagStylesheet(sharedActs = [], exclActs = []) {
   const sharedSet = new Set(sharedActs);
   const exclSet = new Set(exclActs);
@@ -707,53 +798,48 @@ function buildExplicitDagStylesheet(sharedActs = [], exclActs = []) {
       selector: "node",
       style: {
         shape: "round-rectangle",
-        label: "data(label)",
-        "text-valign": "center",
-        "text-halign": "center",
-        "text-wrap": "wrap",
-        "text-max-width": "185px",
-        "font-size": "11.5px",
-        "font-weight": "bold",
-        color: "#0f172a",
+        label: "",
         width: (ele) => {
-          const lines = String(ele.data("label") || "").split("\n");
-          const maxLen = Math.max(...lines.map((l) => l.length), 12);
-          return Math.max(135, Math.min(225, maxLen * 6.8 + 26));
+          if (!ele.scratch("_umlSvg")) {
+            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet));
+          }
+          return ele.scratch("_umlSvg").width;
         },
-        height: (ele) => (String(ele.data("label") || "").includes("\n") ? 56 : 40),
-        "background-color": (ele) => {
-          const act = ele.data("activity");
-          if (exclSet.has(act)) return "#fef3c7";
-          if (sharedSet.has(act)) return "#dcfce7";
-          return "#eff6ff";
+        height: (ele) => {
+          if (!ele.scratch("_umlSvg")) {
+            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet));
+          }
+          return ele.scratch("_umlSvg").height;
         },
-        "border-width": 2.5,
-        "border-color": (ele) => {
-          const act = ele.data("activity");
-          if (exclSet.has(act)) return "#d97706";
-          if (sharedSet.has(act)) return "#16a34a";
-          return "#2563eb";
+        "background-image": (ele) => {
+          if (!ele.scratch("_umlSvg")) {
+            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet));
+          }
+          return ele.scratch("_umlSvg").uri;
         },
+        "background-fit": "contain",
+        "background-opacity": 0,
+        "border-width": 0,
       },
     },
     {
       selector: "edge",
       style: {
         "curve-style": "bezier",
-        "control-point-step-size": 52,
+        "control-point-step-size": 54,
         "target-arrow-shape": "triangle",
-        "arrow-scale": 1.1,
+        "arrow-scale": 1.15,
         label: "data(label)",
         "font-size": "11px",
         "font-weight": "bold",
-        color: "#0f172a",
-        "text-background-color": "#ffffff",
+        color: (ele) => getObjectColor(ele.data("object_type")).text,
+        "text-background-color": (ele) => getObjectColor(ele.data("object_type")).bg,
         "text-background-opacity": 0.96,
         "text-background-padding": "4px",
-        "text-border-color": "#cbd5e1",
-        "text-border-width": 1,
-        "text-border-opacity": 0.9,
-        width: (ele) => (ele.data("variable_arc") ? 3.5 : 2.2),
+        "text-border-color": (ele) => getObjectColor(ele.data("object_type")).border,
+        "text-border-width": 1.4,
+        "text-border-opacity": 0.95,
+        width: (ele) => (ele.data("variable_arc") ? 3.5 : 2.3),
         "line-color": (ele) => getObjectColor(ele.data("object_type")).border,
         "target-arrow-color": (ele) => getObjectColor(ele.data("object_type")).border,
       },
