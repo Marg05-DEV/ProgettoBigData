@@ -489,13 +489,16 @@ def compute_behaviors_analysis(
     for z in valid_zones:
         combined_pe_set.update(zone_sets[z])
 
+    cfg_tuple = tuple(run.cfg)
     cfg_label = store.get_configurations()[cfg_idx]["label"]
 
     behaviors_out: List[Dict[str, Any]] = []
     for b_idx, pat in enumerate(patterns):
         beh_id = f"B{b_idx + 1}"
         beh_set = set(getattr(pat, "in_exec_idx", []))
-        meta = behavior_to_petri_net_and_dag(pat.pattern, beh_id, cfg_label)["description"]
+        meta = behavior_to_petri_net_and_dag(
+            pat.pattern, beh_id, cfg_label, store=store, cfg_tuple=cfg_tuple, pat=pat
+        )["description"]
 
         global_stats = _compute_behavior_stats_for_cohort(beh_set, all_pe_set, kpi_vals, cost_vals)
         selected_stats = _compute_behavior_stats_for_cohort(beh_set, combined_pe_set, kpi_vals, cost_vals)
@@ -517,6 +520,7 @@ def compute_behaviors_analysis(
             "short_flow": meta["short_name"],
             "activity_sequence": meta["activity_sequence"],
             "objects_involved": [o["type"] for o in meta["objects_involved"]],
+            "object_chips": meta["object_chips"],
             "n_nodes": int(getattr(pat, "size_nodes", meta["n_activities"])),
             "n_edges": int(getattr(pat, "size_edges", meta["n_flows"])),
             "has_cycle": meta["has_cycle"],
@@ -627,8 +631,11 @@ def compute_behavior_detail(
 
     pat = patterns[behavior_idx]
     beh_id = f"B{behavior_idx + 1}"
+    cfg_tuple = tuple(run.cfg)
     cfg_label = store.get_configurations()[cfg_idx]["label"]
-    graphs_and_desc = behavior_to_petri_net_and_dag(pat.pattern, beh_id, cfg_label)
+    graphs_and_desc = behavior_to_petri_net_and_dag(
+        pat.pattern, beh_id, cfg_label, store=store, cfg_tuple=cfg_tuple, pat=pat
+    )
 
     all_kpis = store.get_kpis_for_cfg(cfg_idx)
     kpi_info = all_kpis.get(kpi_key, all_kpis[store.primary_kpi])
@@ -806,6 +813,7 @@ def compute_behavior_centric_distribution(
     all_pe_set = set(range(store.n_executions))
     global_pe_tc_mean, global_pe_tc_std = _mean_std(tc_vals)
 
+    cfg_tuple = tuple(run.cfg)
     cfg_label = store.get_configurations()[cfg_idx]["label"]
     behavior_points: List[Dict[str, Any]] = []
 
@@ -817,7 +825,9 @@ def compute_behavior_centric_distribution(
         tc_in = (sum(tc_vals[i] for i in beh_set) / s_count) if s_count > 0 else 0.0
         tc_out = (sum(tc_vals[i] for i in out_set) / len(out_set)) if out_set else 0.0
         imp = (tc_out - tc_in) if (s_count > 0 and out_set) else 0.0
-        meta = behavior_to_petri_net_and_dag(pat.pattern, beh_id, cfg_label)["description"]
+        meta = behavior_to_petri_net_and_dag(
+            pat.pattern, beh_id, cfg_label, store=store, cfg_tuple=cfg_tuple, pat=pat
+        )["description"]
 
         behavior_points.append({
             "behavior_idx": b_idx,
@@ -825,6 +835,7 @@ def compute_behavior_centric_distribution(
             "name": f"Behavior{b_idx + 1}",
             "short_flow": meta["short_name"],
             "objects_involved": [o["type"] for o in meta["objects_involved"]],
+            "object_chips": meta["object_chips"],
             "S": s_count,
             "support_pct": round(100.0 * s_count / max(1, store.n_executions), 2),
             "TC": round(tc_in, 2),
@@ -1146,6 +1157,7 @@ def compute_regression_tree_analysis(
     n_pe = store.n_executions
 
     tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
+    cfg_tuple = tuple(run.cfg)
     cfg_label = store.get_configurations()[cfg_idx]["label"]
 
     if n_behaviors == 0 or n_pe == 0:
@@ -1157,7 +1169,9 @@ def compute_regression_tree_analysis(
     for b_idx, pat in enumerate(patterns):
         bid = f"B{b_idx + 1}"
         bset = set(getattr(pat, "in_exec_idx", []))
-        meta = behavior_to_petri_net_and_dag(pat.pattern, bid, cfg_label)["description"]
+        meta = behavior_to_petri_net_and_dag(
+            pat.pattern, bid, cfg_label, store=store, cfg_tuple=cfg_tuple, pat=pat
+        )["description"]
         beh_info.append({
             "behavior_idx": b_idx,
             "id": bid,

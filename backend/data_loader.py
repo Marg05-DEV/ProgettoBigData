@@ -12,28 +12,28 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 # 20 distinct readable colors avoiding red, green, and yellow (reserved for Fast/Med/Slow zones).
-# First 10 entries belong to clearly distinct color families so datasets with <=10 object types never get near-duplicates.
+# Soft desaturated backgrounds with maximally distinct hues; first 8 belong to completely separate families.
 OBJECT_COLOR_POOL: List[Dict[str, str]] = [
     {"bg": "#dbeafe", "border": "#2563eb", "text": "#1e3a8a"},  # 1. Blue
     {"bg": "#f3e8ff", "border": "#9333ea", "text": "#581c87"},  # 2. Purple
-    {"bg": "#ccfbf1", "border": "#0d9488", "text": "#134e4a"},  # 3. Teal
+    {"bg": "#ffedd5", "border": "#ea580c", "text": "#7c2d12"},  # 3. Orange
     {"bg": "#fce7f3", "border": "#db2777", "text": "#831843"},  # 4. Pink
-    {"bg": "#efebe9", "border": "#795548", "text": "#3e2723"},  # 5. Mocha Brown
-    {"bg": "#cffafe", "border": "#0891b2", "text": "#164e63"},  # 6. Cyan
-    {"bg": "#e0e7ff", "border": "#4f46e5", "text": "#312e81"},  # 7. Indigo
+    {"bg": "#e0f2fe", "border": "#0284c7", "text": "#0c4a6e"},  # 5. Sky Cyan
+    {"bg": "#efe6dd", "border": "#795548", "text": "#3e2723"},  # 6. Mocha Brown
+    {"bg": "#e2e8f0", "border": "#475569", "text": "#1e293b"},  # 7. Slate
     {"bg": "#fae8ff", "border": "#c026d3", "text": "#701a75"},  # 8. Fuchsia
-    {"bg": "#e2e8f0", "border": "#475569", "text": "#1e293b"},  # 9. Slate
-    {"bg": "#ede9fe", "border": "#7c3aed", "text": "#4c1d95"},  # 10. Violet
-    {"bg": "#e0f2fe", "border": "#0284c7", "text": "#0c4a6e"},  # 11. Sky
-    {"bg": "#f5d0fe", "border": "#a21caf", "text": "#4a044e"},  # 12. Plum
-    {"bg": "#f5ebe0", "border": "#8d6e63", "text": "#4e342e"},  # 13. Bronze
-    {"bg": "#d8f3f8", "border": "#0e7490", "text": "#083344"},  # 14. Deep Cyan
-    {"bg": "#e8eaf6", "border": "#3949ab", "text": "#1a237e"},  # 15. Periwinkle
-    {"bg": "#f3e5f5", "border": "#6a1b9a", "text": "#4a148c"},  # 16. Royal Purple
-    {"bg": "#e0f7fa", "border": "#00838f", "text": "#004d40"},  # 17. Steel Teal
-    {"bg": "#e0ecff", "border": "#1d4ed8", "text": "#172554"},  # 18. Cobalt
-    {"bg": "#e8eaf6", "border": "#5c6bc0", "text": "#283593"},  # 19. Lavender
-    {"bg": "#eceff1", "border": "#546e7a", "text": "#263238"},  # 20. Charcoal Blue
+    {"bg": "#e0e7ff", "border": "#4f46e5", "text": "#312e81"},  # 9. Indigo
+    {"bg": "#fbe9e7", "border": "#bf360c", "text": "#5d1904"},  # 10. Copper
+    {"bg": "#ede9fe", "border": "#7c3aed", "text": "#4c1d95"},  # 11. Violet
+    {"bg": "#cffafe", "border": "#0e7490", "text": "#083344"},  # 12. Deep Cyan
+    {"bg": "#f5d0fe", "border": "#a21caf", "text": "#4a044e"},  # 13. Plum
+    {"bg": "#f5ebe0", "border": "#8d6e63", "text": "#4e342e"},  # 14. Bronze
+    {"bg": "#e0ecff", "border": "#1d4ed8", "text": "#172554"},  # 15. Cobalt
+    {"bg": "#ffe4e6", "border": "#be185d", "text": "#831843"},  # 16. Mulberry
+    {"bg": "#e8eaf6", "border": "#3949ab", "text": "#1a237e"},  # 17. Periwinkle
+    {"bg": "#f5f5f4", "border": "#78716c", "text": "#292524"},  # 18. Warm Taupe
+    {"bg": "#f1f5f9", "border": "#334155", "text": "#0f172a"},  # 19. Steel
+    {"bg": "#eef2ff", "border": "#6366f1", "text": "#312e81"},  # 20. Lavender
 ]
 
 
@@ -116,7 +116,14 @@ def parse_edge_label(raw_label: str) -> Dict[str, str]:
     }
 
 
-def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> Dict[str, Any]:
+def behavior_to_petri_net_and_dag(
+    nx_graph,
+    behavior_id: str,
+    cfg_str: str,
+    store: Optional["DataStore"] = None,
+    cfg_tuple: Optional[Tuple[int, ...]] = None,
+    pat: Any = None,
+) -> Dict[str, Any]:
     """
     Builds both:
     1. Direct Behavior DAG (nodes = activities with object cardinalities, edges = object flows)
@@ -133,20 +140,42 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
     node_list = list(nx_graph.nodes(data=True))
     parsed_nodes: Dict[Any, Dict[str, Any]] = {}
     object_types_involved: Dict[str, Set[str]] = {}
+    object_chips_map: Dict[Tuple[str, str], Dict[str, str]] = {}
     activity_counts: Dict[str, int] = {}
+
+    cfg_ctx = store.build_cfg_resolution_context(cfg_tuple) if (store is not None and cfg_tuple is not None) else None
+    sample_pe_idx = list(getattr(pat, "in_exec_idx", []))[:12] if pat is not None else []
 
     for n, d in node_list:
         raw_lbl = d.get("label", str(n))
         parsed = parse_node_label(raw_lbl)
-        parsed_nodes[n] = parsed
         act = parsed["activity"]
         activity_counts[act] = activity_counts.get(act, 0) + 1
+
+        if store is not None and cfg_ctx is not None:
+            resolved_objs = store.resolve_node_objects(act, parsed["objects"], cfg_ctx, sample_pe_idx)
+        else:
+            resolved_objs = [
+                {
+                    "type": o["type"],
+                    "raw_type": o["type"],
+                    "display": o["type"],
+                    "cardinality": o["cardinality"],
+                }
+                for o in parsed["objects"]
+            ]
+        parsed["objects"] = resolved_objs
+        parsed_nodes[n] = parsed
+
         obj_Readable = []
-        for obj in parsed["objects"]:
+        for obj in resolved_objs:
             ot = obj["type"]
+            disp = obj["display"]
+            raw_t = obj["raw_type"]
             c = obj["cardinality"]
             object_types_involved.setdefault(ot, set()).add(c)
-            obj_Readable.append(f"{ot}: {'molti (*)' if '*' in c else 'singolo (1)'}")
+            object_chips_map[(ot, raw_t)] = {"type": ot, "raw_type": raw_t, "display": disp}
+            obj_Readable.append(f"{disp}: {'molti (*)' if '*' in c else 'singolo (1)'}")
 
         explicit_label = f"{act.upper()}\n({', '.join(obj_Readable)})" if obj_Readable else act.upper()
 
@@ -156,7 +185,7 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
                 "label": explicit_label,
                 "raw_label": raw_lbl,
                 "activity": act,
-                "objects": parsed["objects"],
+                "objects": resolved_objs,
                 "objects_readable": obj_Readable,
                 "node_type": "activity",
             }
@@ -166,7 +195,7 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
                 "id": f"t{n}",
                 "label": act,
                 "full_label": raw_lbl,
-                "objects": parsed["objects"],
+                "objects": resolved_objs,
                 "node_type": "transition",
             }
         })
@@ -188,12 +217,22 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
             sorted_lbls = sorted(str(l) for l in labels)
 
         n_lbls = len(sorted_lbls)
+        u_objs = parsed_nodes.get(u, {}).get("objects", [])
+        v_objs = parsed_nodes.get(v, {}).get("objects", [])
+
         for k, lbl_text in enumerate(sorted_lbls):
             ep = parse_edge_label(lbl_text)
-            ot = ep["object_type"]
+            raw_ot = ep["object_type"]
             card = ep["cardinality"]
+
+            if store is not None and cfg_ctx is not None:
+                ot, disp = store.resolve_edge_object(raw_ot, u_objs, v_objs, cfg_ctx)
+            else:
+                ot, disp = raw_ot, raw_ot
+
             object_types_involved.setdefault(ot, set()).add(card)
-            readable_edge = f"{ot} [{card.replace('->', ' ➔ ')}]"
+            object_chips_map[(ot, raw_ot)] = {"type": ot, "raw_type": raw_ot, "display": disp}
+            readable_edge = f"{disp} [{card.replace('->', ' ➔ ')}]"
 
             dag_edges.append({
                 "data": {
@@ -203,6 +242,7 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
                     "label": readable_edge,
                     "raw_label": lbl_text,
                     "object_type": ot,
+                    "object_display": disp,
                     "cardinality": card,
                     "variable_arc": "*" in card,
                     "parallel_idx": k,
@@ -221,7 +261,7 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
             ocpn_nodes.append({
                 "data": {
                     "id": pid,
-                    "label": ot,
+                    "label": disp,
                     "object_type": ot,
                     "cardinality": card,
                     "node_type": "place",
@@ -257,6 +297,7 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
                 "from_activity": parsed_nodes[u]["activity"],
                 "to_activity": parsed_nodes[v]["activity"],
                 "object_type": ot,
+                "object_display": disp,
                 "cardinality": card,
             })
 
@@ -326,6 +367,10 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
         {"type": ot, "cardinalities": sorted(list(cards))}
         for ot, cards in sorted(object_types_involved.items())
     ]
+    object_chips = [
+        object_chips_map[k]
+        for k in sorted(object_chips_map.keys())
+    ]
 
     short_name = " ➔ ".join(activity_sequence[:4])
     if len(activity_sequence) > 4:
@@ -341,6 +386,7 @@ def behavior_to_petri_net_and_dag(nx_graph, behavior_id: str, cfg_str: str) -> D
             "has_cycle": has_cycle,
             "repeated_activities": repeated_activities,
             "objects_involved": obj_summary,
+            "object_chips": object_chips,
             "edge_relations": edge_relations,
             "abstraction_level": cfg_str,
             "n_activities": len(node_list),
@@ -372,6 +418,10 @@ class DataStore:
         self.pe_ids: List[str] = []
         self.pe_Leading_obj: List[str] = []
         self.pe_meta: List[Dict[str, Any]] = []
+        self.attr_value_lookup: Dict[Tuple[str, str], Set[str]] = {}
+        self.obj_attr_lookup: Dict[Tuple[str, str], Dict[str, str]] = {}
+        self.activity_object_types: Dict[str, Set[str]] = {}
+        self.pe_objects_by_type: List[Dict[str, List[str]]] = []
 
         # KPI dictionary: kpi_key -> {"name", "label", "unit", "description", "values": List[float]}
         self.kpis: Dict[str, Dict[str, Any]] = {}
@@ -422,8 +472,8 @@ class DataStore:
         for ot in sorted(set(obj_types_map.values())):
             if ot and ot not in all_obj_types:
                 all_obj_types.append(ot)
-        primary_pool = list(OBJECT_COLOR_POOL[:10])
-        secondary_pool = list(OBJECT_COLOR_POOL[10:])
+        primary_pool = list(OBJECT_COLOR_POOL[:8])
+        secondary_pool = list(OBJECT_COLOR_POOL[8:])
         random.shuffle(primary_pool)
         random.shuffle(secondary_pool)
         pool_copy = primary_pool + secondary_pool
@@ -432,8 +482,17 @@ class DataStore:
             for i, ot in enumerate(all_obj_types)
         }
 
-        # 4. Extract PE IDs, leading object IDs, and Cost (C) from object attributes
+        # 4. Extract PE IDs, leading object IDs, attribute lookups, and Cost (C)
         per_type_attrs = getattr(self.bundle, "per_type_attrs", {})
+        self.attr_value_lookup = {}
+        self.obj_attr_lookup = {}
+        for otype, attr_list in per_type_attrs.items():
+            if isinstance(attr_list, list):
+                for attr_name, mapping in attr_list:
+                    if isinstance(mapping, dict):
+                        str_map = {str(k): str(v) for k, v in mapping.items() if v is not None}
+                        self.obj_attr_lookup[(otype, attr_name)] = str_map
+                        self.attr_value_lookup[(otype, attr_name)] = set(str_map.values())
 
         # Build fast lookup for price/cost attributes across all object types
         price_lookups: Dict[str, Dict[str, float]] = {}
@@ -448,13 +507,20 @@ class DataStore:
 
         self.pe_ids = []
         self.pe_meta = []
+        self.pe_objects_by_type = []
         cost_values: List[float] = []
         has_real_cost = False
 
         for idx, ex in enumerate(executions):
             objs = getattr(ex, "objects", frozenset())
             evs = getattr(ex, "events", set())
-            leading_objs = sorted(o for o in objs if obj_types_map.get(o) == self.leading_type)
+            by_type: Dict[str, List[str]] = {}
+            for o in objs:
+                ot = obj_types_map.get(o, "")
+                if ot:
+                    by_type.setdefault(ot, []).append(str(o))
+            self.pe_objects_by_type.append(by_type)
+            leading_objs = sorted(by_type.get(self.leading_type, []))
             lead_id = leading_objs[0] if leading_objs else f"PE_{idx + 1}"
             pe_label = f"PE_{idx + 1}"
 
@@ -535,8 +601,177 @@ class DataStore:
         self.primary_kpi = "TC" if "TC" in self.kpis else next(iter(self.kpis.keys()))
 
         # 6. Inspect SQLite OCEL metadata if available
+        self.activity_object_types = {}
         if self.sqlite_path and self.sqlite_path.exists():
             self.ocel_stats = self._inspect_ocel_sqlite(self.sqlite_path)
+            self.activity_object_types = self._load_activity_object_types(self.sqlite_path)
+
+    def _load_activity_object_types(self, sqlite_path: Path) -> Dict[str, Set[str]]:
+        out: Dict[str, Set[str]] = {}
+        try:
+            con = sqlite3.connect(str(sqlite_path))
+            rows = con.execute(
+                """
+                SELECT DISTINCT e.ocel_type, o.ocel_type
+                FROM event e
+                JOIN event_object eo ON e.ocel_id = eo.ocel_event_id
+                JOIN object o ON eo.ocel_object_id = o.ocel_id
+                """
+            ).fetchall()
+            con.close()
+            for act, ot in rows:
+                out.setdefault(str(act), set()).add(str(ot))
+        except Exception:
+            pass
+        return out
+
+    def build_cfg_resolution_context(self, cfg_tuple: Tuple[int, ...]) -> Dict[str, Any]:
+        """Precomputes per-object-type level names and possible abstracted values for a cfg tuple."""
+        obj_types_map = getattr(self.bundle, "obj_types_map", {})
+        level_for_type: Dict[str, str] = {}
+        possible_vals: Dict[str, Set[str]] = {}
+        for t_idx, ot in enumerate(self.types):
+            names = self.level_names.get(ot, [])
+            lv = cfg_tuple[t_idx] if t_idx < len(cfg_tuple) else -1
+            lv_name = names[lv] if 0 <= lv < len(names) else "type"
+            level_for_type[ot] = lv_name
+            if lv_name == "type":
+                possible_vals[ot] = {ot}
+            elif lv_name == "id":
+                possible_vals[ot] = set()
+            else:
+                possible_vals[ot] = self.attr_value_lookup.get((ot, lv_name), set())
+        return {
+            "level_for_type": level_for_type,
+            "possible_vals": possible_vals,
+            "obj_types_map": obj_types_map,
+        }
+
+    def _get_pe_counts_for_val(self, ot: str, raw_val: str, lv_name: str, sample_pe_idx: List[int]) -> Tuple[int, float]:
+        """Returns (num_matching_pes, avg_cardinality_when_present) for candidate object type `ot`."""
+        if not sample_pe_idx:
+            return 0, 0.0
+        attr_map = self.obj_attr_lookup.get((ot, lv_name), {})
+        matched_pes = 0
+        total_objs = 0
+        for pe_i in sample_pe_idx:
+            if not (0 <= pe_i < len(self.pe_objects_by_type)):
+                continue
+            objs_ot = self.pe_objects_by_type[pe_i].get(ot, [])
+            if lv_name == "type":
+                cnt = len(objs_ot) if raw_val == ot else 0
+            elif lv_name == "id":
+                cnt = 1 if raw_val in objs_ot else 0
+            else:
+                cnt = sum(1 for oid in objs_ot if attr_map.get(oid) == raw_val)
+            if cnt > 0:
+                matched_pes += 1
+                total_objs += cnt
+        avg_card = (total_objs / matched_pes) if matched_pes > 0 else 0.0
+        return matched_pes, avg_card
+
+    def resolve_node_objects(
+        self,
+        activity: str,
+        raw_objects: List[Dict[str, str]],
+        cfg_ctx: Dict[str, Any],
+        sample_pe_idx: List[int],
+    ) -> List[Dict[str, str]]:
+        """Resolves each node slot's raw label (e.g. 'low', 'items', 'o_1') to its true object type and display text."""
+        level_for_type: Dict[str, str] = cfg_ctx["level_for_type"]
+        possible_vals: Dict[str, Set[str]] = cfg_ctx["possible_vals"]
+        obj_types_map: Dict[str, str] = cfg_ctx["obj_types_map"]
+        act_allowed = self.activity_object_types.get(activity)
+
+        # Build candidate object types for each slot
+        slot_cands: List[List[str]] = []
+        for obj in raw_objects:
+            raw_val = obj["type"]
+            if raw_val in self.types and level_for_type.get(raw_val) == "type":
+                cands = [raw_val]
+            elif raw_val in obj_types_map:
+                cands = [obj_types_map[raw_val]]
+            else:
+                cands = [ot for ot in self.types if raw_val in possible_vals.get(ot, set())]
+                if not cands and raw_val in self.types:
+                    cands = [raw_val]
+                if act_allowed:
+                    narrowed = [ot for ot in cands if ot in act_allowed]
+                    if narrowed:
+                        cands = narrowed
+            slot_cands.append(cands)
+
+        # Score candidates using actual sample executions & cardinality match
+        used_types: Set[str] = set()
+        resolved: List[Dict[str, str]] = []
+        # Process unambiguous slots first so multi-slot nodes assign distinct object types cleanly
+        order = sorted(range(len(raw_objects)), key=lambda i: len(slot_cands[i]))
+        chosen_by_idx: Dict[int, str] = {}
+
+        for i in order:
+            raw_val = raw_objects[i]["type"]
+            card = raw_objects[i]["cardinality"]
+            cands = slot_cands[i]
+            if not cands:
+                chosen_by_idx[i] = raw_val
+                continue
+            if len(cands) == 1:
+                chosen_by_idx[i] = cands[0]
+                used_types.add(cands[0])
+                continue
+
+            prefer_unused = [ot for ot in cands if ot not in used_types]
+            pool = prefer_unused if prefer_unused else cands
+
+            def _score(ot: str) -> Tuple[int, float, int]:
+                lv_name = level_for_type.get(ot, "type")
+                m_pes, avg_c = self._get_pe_counts_for_val(ot, raw_val, lv_name, sample_pe_idx)
+                want_many = "*" in card
+                card_fit = 1 if ((want_many and avg_c > 1.05) or (not want_many and 0 < avg_c <= 1.05)) else 0
+                return (m_pes, card_fit, -self.types.index(ot) if ot in self.types else 0)
+
+            best_ot = max(pool, key=_score)
+            chosen_by_idx[i] = best_ot
+            used_types.add(best_ot)
+
+        for i, obj in enumerate(raw_objects):
+            raw_val = obj["type"]
+            ot = chosen_by_idx.get(i, raw_val)
+            disp = f"{ot}: {raw_val}" if raw_val != ot else ot
+            resolved.append({
+                "type": ot,
+                "raw_type": raw_val,
+                "display": disp,
+                "cardinality": obj["cardinality"],
+            })
+        return resolved
+
+    def resolve_edge_object(
+        self,
+        raw_val: str,
+        u_objs: List[Dict[str, str]],
+        v_objs: List[Dict[str, str]],
+        cfg_ctx: Dict[str, Any],
+    ) -> Tuple[str, str]:
+        """Resolves an edge's abstracted object label using connected nodes' resolved object types."""
+        u_matches = [o["type"] for o in u_objs if o.get("raw_type") == raw_val or o.get("type") == raw_val]
+        v_matches = [o["type"] for o in v_objs if o.get("raw_type") == raw_val or o.get("type") == raw_val]
+        both = [ot for ot in u_matches if ot in v_matches]
+        if both:
+            ot = both[0]
+        elif u_matches:
+            ot = u_matches[0]
+        elif v_matches:
+            ot = v_matches[0]
+        elif raw_val in cfg_ctx["obj_types_map"]:
+            ot = cfg_ctx["obj_types_map"][raw_val]
+        elif raw_val in self.types and cfg_ctx["level_for_type"].get(raw_val) == "type":
+            ot = raw_val
+        else:
+            cands = [t for t in self.types if raw_val in cfg_ctx["possible_vals"].get(t, set())]
+            ot = cands[0] if cands else raw_val
+        disp = f"{ot}: {raw_val}" if raw_val != ot else ot
+        return ot, disp
 
     def _read_csv_dicts(self, path: Path) -> List[Dict[str, Any]]:
         try:
