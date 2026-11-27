@@ -4,10 +4,37 @@ import csv
 import math
 import os
 import pickle
+import random
 import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+
+# 20 distinct readable colors avoiding red, green, and yellow (reserved for Fast/Med/Slow zones).
+# First 10 entries belong to clearly distinct color families so datasets with <=10 object types never get near-duplicates.
+OBJECT_COLOR_POOL: List[Dict[str, str]] = [
+    {"bg": "#dbeafe", "border": "#2563eb", "text": "#1e3a8a"},  # 1. Blue
+    {"bg": "#f3e8ff", "border": "#9333ea", "text": "#581c87"},  # 2. Purple
+    {"bg": "#ccfbf1", "border": "#0d9488", "text": "#134e4a"},  # 3. Teal
+    {"bg": "#fce7f3", "border": "#db2777", "text": "#831843"},  # 4. Pink
+    {"bg": "#efebe9", "border": "#795548", "text": "#3e2723"},  # 5. Mocha Brown
+    {"bg": "#cffafe", "border": "#0891b2", "text": "#164e63"},  # 6. Cyan
+    {"bg": "#e0e7ff", "border": "#4f46e5", "text": "#312e81"},  # 7. Indigo
+    {"bg": "#fae8ff", "border": "#c026d3", "text": "#701a75"},  # 8. Fuchsia
+    {"bg": "#e2e8f0", "border": "#475569", "text": "#1e293b"},  # 9. Slate
+    {"bg": "#ede9fe", "border": "#7c3aed", "text": "#4c1d95"},  # 10. Violet
+    {"bg": "#e0f2fe", "border": "#0284c7", "text": "#0c4a6e"},  # 11. Sky
+    {"bg": "#f5d0fe", "border": "#a21caf", "text": "#4a044e"},  # 12. Plum
+    {"bg": "#f5ebe0", "border": "#8d6e63", "text": "#4e342e"},  # 13. Bronze
+    {"bg": "#d8f3f8", "border": "#0e7490", "text": "#083344"},  # 14. Deep Cyan
+    {"bg": "#e8eaf6", "border": "#3949ab", "text": "#1a237e"},  # 15. Periwinkle
+    {"bg": "#f3e5f5", "border": "#6a1b9a", "text": "#4a148c"},  # 16. Royal Purple
+    {"bg": "#e0f7fa", "border": "#00838f", "text": "#004d40"},  # 17. Steel Teal
+    {"bg": "#e0ecff", "border": "#1d4ed8", "text": "#172554"},  # 18. Cobalt
+    {"bg": "#e8eaf6", "border": "#5c6bc0", "text": "#283593"},  # 19. Lavender
+    {"bg": "#eceff1", "border": "#546e7a", "text": "#263238"},  # 20. Charcoal Blue
+]
 
 
 class DummyObj:
@@ -339,6 +366,7 @@ class DataStore:
 
         self.types: List[str] = []
         self.level_names: Dict[str, List[str]] = {}
+        self.object_colors: Dict[str, Dict[str, str]] = {}
         self.leading_type: str = ""
         self.n_executions: int = 0
         self.pe_ids: List[str] = []
@@ -388,8 +416,23 @@ class DataStore:
         executions = getattr(self.bundle, "executions", [])
         self.n_executions = len(executions)
 
-        # 4. Extract PE IDs, leading object IDs, and Cost (C) from object attributes
+        # Assign standardized object colors once per dataset load from the 20-color pool
         obj_types_map = getattr(self.bundle, "obj_types_map", {})
+        all_obj_types = list(self.types)
+        for ot in sorted(set(obj_types_map.values())):
+            if ot and ot not in all_obj_types:
+                all_obj_types.append(ot)
+        primary_pool = list(OBJECT_COLOR_POOL[:10])
+        secondary_pool = list(OBJECT_COLOR_POOL[10:])
+        random.shuffle(primary_pool)
+        random.shuffle(secondary_pool)
+        pool_copy = primary_pool + secondary_pool
+        self.object_colors = {
+            ot: pool_copy[i % len(pool_copy)]
+            for i, ot in enumerate(all_obj_types)
+        }
+
+        # 4. Extract PE IDs, leading object IDs, and Cost (C) from object attributes
         per_type_attrs = getattr(self.bundle, "per_type_attrs", {})
 
         # Build fast lookup for price/cost attributes across all object types

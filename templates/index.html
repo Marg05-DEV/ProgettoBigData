@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OCPM Behavior Explorer — Big Data Analytics</title>
-  <link rel="stylesheet" href="/static/style.css?v=15" />
+  <link rel="stylesheet" href="/static/style.css?v=20" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -24,7 +24,7 @@
       </div>
     </div>
 
-    <!-- HORIZONTAL TABS (Synchronized with Browser History Back/Forward) -->
+    <!-- HORIZONTAL TABS (3 main views, synced with Browser History Back/Forward) -->
     <nav class="main-tabs-nav">
       <button class="main-tab-btn active" data-tab="tab-page1">
         📊 1. Situation Table &amp; Grafico
@@ -35,15 +35,13 @@
       <button class="main-tab-btn" data-tab="tab-visual">
         🕸️ 3. Mappa Visiva &amp; Relazioni Behaviors
       </button>
-      <button class="main-tab-btn" data-tab="tab-abstractions">
-        🎛️ 4. Astrazioni (&gamma;)
-      </button>
     </nav>
 
     <div class="global-controls">
       <div class="control-item">
-        <label for="select-cfg">Astrazione (&gamma;):</label>
-        <select id="select-cfg" title="Seleziona il livello di astrazione"></select>
+        <button class="btn btn-cfg-trigger" id="btn-open-abstraction-modal" title="Apri albero delle configurazioni di astrazione (γ)">
+          🎛️ <span id="topbar-cfg-label">γ #0 (...)</span>
+        </button>
       </div>
       <div class="control-item">
         <label for="select-unit-fmt">Unità TC:</label>
@@ -59,28 +57,28 @@
   <main class="main-container">
 
     <!-- =====================================================================
-         PAGINA 1: SOLO SITUATION TABLE & GRAFICO DEI BEHAVIORS (Clean & Focused)
+         PAGINA 1: SITUATION TABLE (LEFT) & COLLAPSIBLE BEHAVIOR DISTRIBUTION (RIGHT)
          ===================================================================== -->
     <section id="tab-page1" class="tab-view">
-      <div class="page1-split-grid">
+      <div class="page1-split-grid" id="page1-split-grid">
 
-        <!-- LEFT: SITUATION TABLE (Click any B1..BN column header or cell to open Behavior Pop-up) -->
-        <div class="panel-card">
+        <!-- LEFT: SITUATION TABLE -->
+        <div class="panel-card page1-table-card">
           <div class="card-header">
-            <div>
+            <div class="title-with-info">
               <h2 class="card-title">Situation Table (PE &times; Behaviors)</h2>
-              <p class="card-subtitle">
-                Clicca sull'intestazione di qualsiasi Behavior (<strong>B1, B2...</strong>) nella tabella per aprire il <strong>Pop-up con il Grafo del Behavior</strong>.
-              </p>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn" aria-label="Informazioni Situation Table">ⓘ</button>
+                <span class="info-tip-popover">
+                  Matrice booleana tra Process Execution (righe) e Behaviors estratti (colonne). Clicca sull'intestazione di qualsiasi Behavior (<strong>B1, B2...</strong>) o su una cella <strong>Y</strong> per aprire il Pop-up con il Grafo del Behavior. Clicca su <strong>PE</strong>, <strong>TC</strong> o <strong>S</strong> per ordinare la tabella.
+                </span>
+              </span>
             </div>
             <div class="header-actions">
-              <input type="text" id="pe-search" class="input-sm" placeholder="Cerca PE o ordine..." style="width:150px;" />
-              <select id="pe-sort-by" class="input-sm">
-                <option value="pe_idx">Ordina: ID PE</option>
-                <option value="TC">Ordina: TC (Tempo Completamento)</option>
-                <option value="S">Ordina: S (N° Behaviors attivi)</option>
-              </select>
-              <button class="btn btn-sm" id="pe-sort-dir" data-dir="asc">▲ Asc</button>
+              <input type="text" id="pe-search" class="input-sm" placeholder="Cerca PE o ordine..." style="width:160px;" />
+              <button type="button" class="btn btn-sm" id="btn-toggle-page1-filter" title="Mostra o nascondi il pannello Distribuzione & Filtri">
+                ▶ Nascondi Filtri
+              </button>
             </div>
           </div>
 
@@ -101,22 +99,25 @@
           </div>
         </div>
 
-        <!-- RIGHT: BEHAVIOR-CENTRIC DISTRIBUTION CHART + 3 CLICKABLE ZONES -->
-        <div class="panel-card">
+        <!-- RIGHT: COLLAPSIBLE BEHAVIOR-CENTRIC DISTRIBUTION CHART + 3 CLICKABLE ZONES -->
+        <div class="panel-card page1-filter-panel" id="page1-filter-panel">
           <div class="card-header">
-            <div>
-              <h2 class="card-title">Distribuzione dei Behaviors per TC Medio</h2>
-              <p class="card-subtitle">
-                Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti). Clicca su una fascia o sul pulsante in basso per aprire la <strong>Lista dei Behaviors</strong>.
-              </p>
+            <div class="title-with-info">
+              <h2 class="card-title">Distribuzione Behaviors per TC</h2>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn" aria-label="Informazioni Distribuzione Behaviors">ⓘ</button>
+                <span class="info-tip-popover">
+                  Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) in base all'intervallo di valore del KPI <strong>TC</strong> (da min a max): la soglia percentuale viene divisa equamente sulle due code dell'intervallo. Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors.
+                </span>
+              </span>
             </div>
             <div class="header-actions">
-              <label for="input-beh-threshold" style="font-size:12px;font-weight:700;">Soglia code:</label>
-              <div class="input-addon-group">
-                <input type="number" id="input-beh-threshold" class="input-sm input-num" value="20" min="4" max="80" step="2" />
-                <span class="addon">%</span>
+              <div class="slider-control-group">
+                <label for="input-beh-threshold">Soglia code:</label>
+                <input type="range" id="input-beh-threshold" class="range-slider" min="1" max="99" step="1" value="20" />
+                <span id="beh-threshold-val" class="slider-val-badge">20%</span>
               </div>
-              <button class="btn btn-primary btn-sm" id="btn-apply-beh-threshold">Applica</button>
+              <button type="button" class="btn btn-xs" id="btn-collapse-page1-filter" title="Chiudi pannello verso destra">✕</button>
             </div>
           </div>
 
@@ -126,15 +127,13 @@
             </div>
 
             <div class="hint-text" id="beh-tail-hint" style="text-align:center;margin:4px 0 8px 0;">
-              (10% Behaviors Veloci | 80% Behaviors Medi | 10% Behaviors Lenti)
+              (10% range TC Veloci | 80% Medi | 10% range TC Lenti)
             </div>
 
             <div class="beh-zones-col">
-              <div class="zone-filter-title">Seleziona 1, 2 o 3 fasce di Behaviors da esplorare:</div>
-
               <button class="beh-zone-card active" data-zone="low" id="bcard-low">
                 <div class="bzc-head">
-                  <span class="bzc-badge low">🟢 Zona 1 — Behaviors Veloci (TC Sotto Media)</span>
+                  <span class="bzc-badge low">🟢 Zona 1 — Veloci (TC Sotto Media)</span>
                   <strong id="bzc-low-count">0 Behaviors</strong>
                 </div>
                 <div class="bzc-stats">
@@ -145,7 +144,7 @@
 
               <button class="beh-zone-card active" data-zone="mid" id="bcard-mid">
                 <div class="bzc-head">
-                  <span class="bzc-badge mid">🟡 Zona 2 — Behaviors Standard (TC In Media)</span>
+                  <span class="bzc-badge mid">🟡 Zona 2 — Standard (TC In Media)</span>
                   <strong id="bzc-mid-count">0 Behaviors</strong>
                 </div>
                 <div class="bzc-stats">
@@ -156,7 +155,7 @@
 
               <button class="beh-zone-card active" data-zone="high" id="bcard-high">
                 <div class="bzc-head">
-                  <span class="bzc-badge high">🔴 Zona 3 — Behaviors Lenti / Colli di Bottiglia (TC Sopra Media)</span>
+                  <span class="bzc-badge high">🔴 Zona 3 — Lenti / Colli di Bottiglia</span>
                   <strong id="bzc-high-count">0 Behaviors</strong>
                 </div>
                 <div class="bzc-stats">
@@ -179,44 +178,82 @@
     </section>
 
     <!-- =====================================================================
-         PAGINA 2: LISTA BEHAVIORS (Accessible via click, browser Back button returns to Page 1)
+         PAGINA 2: LISTA BEHAVIORS (Sorting in table headers + Comparison Pop-up)
          ===================================================================== -->
     <section id="tab-behaviors" class="tab-view hidden">
       <div class="panel-card">
         <div class="card-header">
-          <div>
+          <div class="title-with-info">
             <h2 class="card-title">📋 Lista dei Behaviors Estratti</h2>
-            <p class="card-subtitle">
-              Clicca su qualsiasi Behavior nella lista per aprire il <strong>Pop-up con il Grafo esplicito e i KPI</strong>. Usa la freccia <strong>← Indietro</strong> del browser per tornare alla schermata precedente.
-            </p>
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn" aria-label="Informazioni Lista Behaviors">ⓘ</button>
+              <span class="info-tip-popover">
+                Clicca su qualsiasi riga per aprire il Pop-up con il Grafo UML e i KPI del Behavior. Puoi ordinare cliccando direttamente sulle intestazioni delle colonne, oppure spuntare fino a <strong>2 Behaviors</strong> per confrontarli fianco a fianco in una finestra dedicata.
+              </span>
+            </span>
           </div>
           <div class="header-actions">
             <div id="active-zones-pills-bar" style="display:flex;gap:6px;margin-right:8px;"></div>
-            <input type="text" id="beh-search" class="input-sm" placeholder="Cerca attività o ID..." style="width:165px;" />
-            <select id="beh-sort-by" class="input-sm">
-              <option value="S">Ordina: Supporto (S)</option>
-              <option value="TC">Ordina: Tempo Medio (TC)</option>
-              <option value="improvement">Ordina: Impatto (TC_comp - TC)</option>
-              <option value="id">Ordina: ID (B1..BN)</option>
-            </select>
-            <button class="btn btn-sm" id="beh-sort-dir" data-dir="desc">▼ Desc</button>
+            <input type="text" id="beh-search" class="input-sm" placeholder="Cerca attività o ID..." style="width:170px;" />
             <button class="btn btn-accent btn-sm" id="btn-open-compare" disabled>
-              ⚖️ Confronta Selezionati (<span id="compare-count">0</span>)
+              ⚖️ Confronta (<span id="compare-count">0</span>/2)
             </button>
           </div>
         </div>
 
-        <div class="behaviors-table-wrapper" style="max-height: 580px;">
+        <div class="behaviors-table-wrapper" style="max-height: 650px;">
           <table class="data-table behaviors-table" id="behaviors-table">
             <thead>
               <tr>
-                <th style="width:40px;text-align:center;">✓</th>
-                <th style="width:70px;">ID</th>
+                <th style="width:42px;text-align:center;">✓</th>
+                <th class="sortable-th" data-sort="id" style="width:78px;">
+                  ID <span class="sort-arrow" data-col="id"></span>
+                </th>
                 <th>Sequenza Attività &amp; Oggetti Coinvolti</th>
-                <th style="width:160px;">Supporto (S)</th>
-                <th style="width:130px;">TC Medio (con B)</th>
-                <th style="width:130px;">TC senza B (TC<sub>comp</sub>)</th>
-                <th style="width:185px;">Impatto su TC (TC<sub>comp</sub> &minus; TC)</th>
+                <th class="sortable-th" data-sort="S" style="width:165px;">
+                  <span class="th-label-wrap">
+                    <span>S <span class="sort-arrow" data-col="S">▼</span></span>
+                    <span class="info-tip-wrap info-tip-left">
+                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                      <span class="info-tip-popover">
+                        <strong>Supporto (S)</strong>: numero e percentuale di Process Execution in cui il Behavior si verifica.
+                      </span>
+                    </span>
+                  </span>
+                </th>
+                <th class="sortable-th" data-sort="TC" style="width:130px;">
+                  <span class="th-label-wrap">
+                    <span>TC <span class="sort-arrow" data-col="TC"></span></span>
+                    <span class="info-tip-wrap info-tip-left">
+                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                      <span class="info-tip-popover">
+                        <strong>Tempo di Completamento (TC)</strong>: durata media delle Process Execution in cui il Behavior è presente.
+                      </span>
+                    </span>
+                  </span>
+                </th>
+                <th class="sortable-th" data-sort="TC_comp" style="width:130px;">
+                  <span class="th-label-wrap">
+                    <span><span class="kpi-overline">TC</span> <span class="sort-arrow" data-col="TC_comp"></span></span>
+                    <span class="info-tip-wrap info-tip-left">
+                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                      <span class="info-tip-popover">
+                        <strong>TC Complementare (<span class="kpi-overline">TC</span>)</strong>: durata media delle Process Execution in cui il Behavior <em>non</em> è presente.
+                      </span>
+                    </span>
+                  </span>
+                </th>
+                <th class="sortable-th" data-sort="improvement" style="width:190px;">
+                  <span class="th-label-wrap">
+                    <span><span class="kpi-overline">TC</span> &minus; TC <span class="sort-arrow" data-col="improvement"></span></span>
+                    <span class="info-tip-wrap info-tip-left">
+                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                      <span class="info-tip-popover">
+                        <strong>Impatto su TC (<span class="kpi-overline">TC</span> &minus; TC)</strong>: differenza tra il tempo senza il Behavior e quello con il Behavior. Positivo (verde) = velocizza; negativo (rosso) = rallenta.
+                      </span>
+                    </span>
+                  </span>
+                </th>
                 <th style="width:110px;text-align:center;">Grafo</th>
               </tr>
             </thead>
@@ -224,63 +261,63 @@
           </table>
         </div>
       </div>
-
-      <!-- INLINE COMPARISON PANEL (When 2+ Behaviors are checked and "Confronta" is clicked) -->
-      <div class="panel-card hidden" id="compare-inline-panel">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">⚖️ Confronto Diretto tra i Behaviors Selezionati</h2>
-            <p class="card-subtitle">In <strong>verde</strong> le attività in comune, in <strong>giallo</strong> le attività esclusive di ciascun Behavior</p>
-          </div>
-          <div class="header-actions">
-            <button class="btn btn-sm" id="btn-clear-compare">✕ Chiudi Confronto</button>
-          </div>
-        </div>
-        <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
-        <div class="compare-grid" id="compare-grid"></div>
-      </div>
     </section>
 
     <!-- =====================================================================
-         PAGINA 3: MAPPA VISIVA & RELAZIONI TRA BEHAVIORS (100% Graphical:
-                   Network Graph of Co-Occurrences + 4-Quadrant Bubble Chart)
+         PAGINA 3: MAPPA VISIVA & RELAZIONI TRA BEHAVIORS
          ===================================================================== -->
     <section id="tab-visual" class="tab-view hidden">
       <div class="visual-analysis-grid">
 
-        <!-- LEFT CARD: FOCAL EGO-NETWORK GRAPH (Crystal-clear Star Graph around 1 Focal Behavior) -->
+        <!-- LEFT CARD: FOCAL EGO-NETWORK GRAPH -->
         <div class="panel-card">
           <div class="card-header">
-            <div>
-              <h2 class="card-title">🎯 1. Grafo Focale delle Relazioni (Effetto Domino sul TC)</h2>
-              <p class="card-subtitle">
-                Mostra al centro il Behavior selezionato e intorno i <strong>Top Behaviors che si verificano insieme a lui</strong> nelle stesse Process Execution. Clicca su un nodo vicino per spostare il focus su di esso!
-              </p>
+            <div class="title-with-info">
+              <h2 class="card-title">🎯 1. Grafo Focale delle Relazioni (Effetto Domino)</h2>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn" aria-label="Informazioni Grafo Focale">ⓘ</button>
+                <span class="info-tip-popover">
+                  Mostra a sinistra il Behavior centrale e a destra i legami <strong>Top</strong> (più co-occorrenti) o <strong>Flop</strong> (meno co-occorrenti, inclusi gli 0%). Clicca su un nodo vicino per spostare il focus su di esso, oppure sul nodo centrale per aprirne il grafo UML. Attiva <strong>⚖️ Confronta 2</strong> per selezionare due nodi dal grafo e confrontarli.
+                </span>
+              </span>
             </div>
             <div class="header-actions">
-              <label for="select-focal-beh" style="font-size:12px;font-weight:700;">Behavior al Centro:</label>
-              <select id="select-focal-beh" class="input-sm" style="max-width:210px;font-weight:700;"></select>
-              <label for="select-focal-topn" style="font-size:12px;font-weight:700;">Mostra:</label>
-              <select id="select-focal-topn" class="input-sm">
-                <option value="4">Top 4 legami</option>
-                <option value="5" selected>Top 5 legami</option>
-                <option value="7">Top 7 legami</option>
-              </select>
-              <button class="btn btn-primary btn-xs" id="btn-inspect-focal-beh" title="Apri il Pop-up con il Grafo delle Attività del Behavior centrale">
-                🔍 Grafo Attività
+              <select id="select-focal-beh" class="input-sm" style="max-width:185px;font-weight:700;" title="Behavior al centro"></select>
+              <div class="slider-control-group">
+                <label for="input-focal-topn">Legami:</label>
+                <input type="range" id="input-focal-topn" class="range-slider range-slider-sm" min="2" max="10" step="1" value="5" />
+                <span id="focal-topn-val" class="slider-val-badge">5</span>
+              </div>
+              <div class="segmented-toggle" id="focal-mode-toggle">
+                <button type="button" class="seg-btn active" data-mode="top" title="Mostra i legami più frequenti">🔥 Top</button>
+                <button type="button" class="seg-btn" data-mode="flop" title="Mostra i legami minimi / 0%">❄️ Flop</button>
+              </div>
+              <button type="button" class="btn btn-sm" id="btn-net-compare-mode" title="Attiva modalità selezione per confrontare 2 Behaviors dal grafo">
+                ⚖️ Confronta (<span id="net-compare-count">0</span>/2)
+              </button>
+              <button class="btn btn-primary btn-xs" id="btn-inspect-focal-beh" title="Apri il Pop-up del Behavior centrale">
+                🔍 Grafo
               </button>
             </div>
           </div>
 
           <div class="visual-legend-strip">
-            <span style="font-weight:700;">Blocchi:</span>
+            <span style="font-weight:700;">Fasce:</span>
             <button type="button" class="vis-zone-filter active" data-zone="low"><span class="dot-legend low"></span> Veloci ✓</button>
             <button type="button" class="vis-zone-filter active" data-zone="mid"><span class="dot-legend mid"></span> Medi ✓</button>
-            <button type="button" class="vis-zone-filter active" data-zone="high"><span class="dot-legend high"></span> Colli di Bottiglia (Lenti) ✓</button>
-            <span style="margin-left:8px;font-weight:700;">Frecce:</span>
-            <span style="color:#dc2626;font-weight:700;">➔ Rossa = Insieme peggiorano il TC</span>
-            <span style="color:#2563eb;font-weight:700;">➔ Blu = TC stabile o migliore</span>
-            <span class="muted-text">━━ Spessore = % volte insieme</span>
+            <button type="button" class="vis-zone-filter active" data-zone="high"><span class="dot-legend high"></span> Lenti ✓</button>
+            <span style="margin-left:6px;font-weight:700;">Frecce:</span>
+            <span style="color:#dc2626;font-weight:700;">➔ Peggiora TC</span>
+            <span style="color:#2563eb;font-weight:700;">➔ Stabile/Migliore</span>
+            <span style="color:#64748b;font-weight:700;">┄ 0% mai insieme</span>
+          </div>
+
+          <div id="net-compare-banner" class="net-compare-banner hidden">
+            <span><strong>Modalità Confronto attiva:</strong> clicca su 2 nodi del grafo per confrontarli (<span id="net-compare-names">nessuno selezionato</span>).</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-xs btn-accent" id="btn-net-launch-compare" disabled>⚖️ Apri Confronto</button>
+              <button type="button" class="btn btn-xs" id="btn-net-cancel-compare">Annulla</button>
+            </div>
           </div>
 
           <div class="network-canvas-box">
@@ -289,21 +326,24 @@
           </div>
         </div>
 
-        <!-- RIGHT CARD: 4-QUADRANT STRATEGIC BUBBLE MAP (Chart.js) -->
+        <!-- RIGHT CARD: 4-QUADRANT STRATEGIC BUBBLE MAP (Uniform bubble size) -->
         <div class="panel-card">
           <div class="card-header">
-            <div>
-              <h2 class="card-title">🫧 2. Mappa Strategica a Bolle (4 Quadranti: Tempo TC vs Supporto S)</h2>
-              <p class="card-subtitle">
-                Individua a colpo d'occhio dove si posizionano i Behaviors rispetto alle medie aziendali (linee tratteggiate). Clicca su qualsiasi bolla per aprire il Grafo del Behavior.
-              </p>
+            <div class="title-with-info">
+              <h2 class="card-title">🫧 2. Mappa Strategica (4 Quadranti: TC vs Supporto S)</h2>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn" aria-label="Informazioni Mappa Strategica">ⓘ</button>
+                <span class="info-tip-popover">
+                  Posiziona ogni Behavior per Tempo Medio <strong>TC</strong> (asse X) e Supporto <strong>S</strong> (asse Y) rispetto alle medie (linee tratteggiate). Tutte le bolle hanno dimensione uniforme per massima leggibilità. Clicca una bolla per portarla al centro del Grafo Focale (secondo click per aprire il pop-up UML).
+                </span>
+              </span>
             </div>
           </div>
 
           <div class="visual-legend-strip">
-            <span class="band-val high">Quadrante Alto-Dx: 🚨 Critici (Frequenti &amp; Lenti)</span>
-            <span class="band-val low">Quadrante Alto-Sx: 🚀 Pilastri Veloci (Frequenti &amp; Rapidi)</span>
-            <span class="band-val mid">Quadrante Basso-Dx: ⚠️ Anomalie Rare (Rari &amp; Lenti)</span>
+            <span class="band-val high">Alto-Dx: 🚨 Critici (Frequenti &amp; Lenti)</span>
+            <span class="band-val low">Alto-Sx: 🚀 Pilastri Veloci (Frequenti &amp; Rapidi)</span>
+            <span class="band-val mid">Basso-Dx: ⚠️ Anomalie (Rari &amp; Lenti)</span>
           </div>
 
           <div class="bubble-canvas-box">
@@ -314,55 +354,36 @@
       </div>
     </section>
 
-    <!-- =====================================================================
-         PAGINA 4: ESPLORAZIONE LIVELLI DI ASTRAZIONE (GAMMA)
-         ===================================================================== -->
-    <section id="tab-abstractions" class="tab-view hidden">
-      <div class="panel-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">🎛️ Esplorazione dei Livelli di Astrazione (&gamma;)</h2>
-            <p class="card-subtitle">
-              Confronta come cambia il numero di Behaviors estratti al variare degli attributi scelti per ciascun tipo di oggetto. Clicca su una riga per attivare quella configurazione.
-            </p>
-          </div>
-        </div>
-
-        <div class="abstraction-hierarchies-bar" id="abstraction-hierarchies-bar"></div>
-
-        <div class="behaviors-table-wrapper" style="max-height: 540px;">
-          <table class="data-table" id="abstractions-table">
-            <thead>
-              <tr>
-                <th style="width:70px;">ID &gamma;</th>
-                <th>Combinazione Livelli (Tupla &gamma;)</th>
-                <th>Attributi Oggetto Selezionati</th>
-                <th style="text-align:center;">N° Behaviors Estratti</th>
-                <th style="text-align:center;">Classi di Equivalenza (K)</th>
-                <th style="text-align:center;">Compressione</th>
-                <th style="width:140px;text-align:center;">Azione</th>
-              </tr>
-            </thead>
-            <tbody id="abstractions-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
   </main>
 
   <!-- =====================================================================
-       POP-UP MODAL: SINGLE BEHAVIOR GRAPH & KPIs (Opened from Situation Table,
-       Behaviors List, or Regression Tree; synced with window.history!)
+       POP-UP MODAL 1: SINGLE BEHAVIOR GRAPH (UML Class Style) & KPIs
        ===================================================================== -->
   <div class="modal-overlay hidden" id="behavior-popup-modal">
     <div class="modal-dialog modal-behavior-xl">
       <div class="modal-header">
-        <div style="display:flex;align-items:center;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <span class="beh-id-badge" id="insp-badge-id" style="background:#3b82f6;font-size:14px;padding:3px 10px;">B1</span>
-          <div>
-            <h3 id="insp-title" style="font-size:15.5px;font-weight:800;">Struttura del Behavior</h3>
-            <div id="insp-subtitle" style="font-size:11.5px;color:#cbd5e1;"></div>
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 id="insp-title" style="font-size:15.5px;font-weight:800;">Struttura del Behavior</h3>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn info-btn-dark" aria-label="Guida grafo UML">ⓘ</button>
+                <span class="info-tip-popover">
+                  Riquadri = Attività + oggetti coinvolti con molteplicità (<strong>singolo (1)</strong> o <strong>molti (*)</strong>). Frecce colorate = flusso di ciascun tipo di oggetto tra attività successive.
+                </span>
+              </span>
+            </div>
+            <div class="insp-sub-row">
+              <span id="insp-subtitle" style="font-size:11.5px;color:#cbd5e1;"></span>
+              <span class="cfg-hover-wrap" id="insp-cfg-hover-wrap">
+                <button type="button" class="cfg-pill-trigger" id="insp-cfg-pill">
+                  🎛️ <span id="insp-cfg-pill-text">γ #0</span> ⓘ
+                </button>
+                <div class="cfg-tree-popover" id="insp-cfg-tree-popover"></div>
+              </span>
+            </div>
+            <div id="insp-cfg-object-chips" class="insp-cfg-chips"></div>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -371,36 +392,52 @@
         </div>
       </div>
 
-      <!-- 4 KPI Strip (Support S and Completion Time TC) -->
+      <!-- 4 KPI Strip (Paper/Tool Nomenclature + Hover Tooltips) -->
       <div class="insp-kpi-bar">
         <div class="insp-kpi-item">
-          <span class="insp-kpi-lbl">Supporto (S)</span>
+          <span class="insp-kpi-lbl">
+            S
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <span class="info-tip-popover">Supporto (S): numero e % di Process Execution in cui il Behavior si verifica.</span>
+            </span>
+          </span>
           <strong class="insp-kpi-val" id="insp-val-s">-</strong>
         </div>
         <div class="insp-kpi-item">
-          <span class="insp-kpi-lbl">TC Medio (con <span class="b-ref">B1</span>)</span>
+          <span class="insp-kpi-lbl">
+            TC
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <span class="info-tip-popover">Tempo di Completamento medio delle Process Execution con <span class="b-ref">B1</span>.</span>
+            </span>
+          </span>
           <strong class="insp-kpi-val" id="insp-val-tc">-</strong>
         </div>
         <div class="insp-kpi-item">
-          <span class="insp-kpi-lbl">TC senza <span class="b-ref">B1</span> (TC<sub>comp</sub>)</span>
+          <span class="insp-kpi-lbl">
+            <span class="kpi-overline">TC</span>
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <span class="info-tip-popover">Tempo di Completamento medio complementare (Process Execution senza <span class="b-ref">B1</span>).</span>
+            </span>
+          </span>
           <strong class="insp-kpi-val" id="insp-val-tc-comp">-</strong>
         </div>
         <div class="insp-kpi-item">
-          <span class="insp-kpi-lbl">Impatto (TC<sub>comp</sub> &minus; TC)</span>
+          <span class="insp-kpi-lbl">
+            <span class="kpi-overline">TC</span> &minus; TC
+            <span class="info-tip-wrap info-tip-left">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <span class="info-tip-popover">Impatto sul tempo: differenza tra <span class="kpi-overline">TC</span> (senza) e TC (con). Positivo = velocizza, negativo = rallenta.</span>
+            </span>
+          </span>
           <strong class="insp-kpi-val" id="insp-val-imp">-</strong>
         </div>
       </div>
 
-      <!-- Explicit Legend -->
-      <div class="dag-readable-legend">
-        <span><strong>Guida alla lettura del Grafo:</strong></span>
-        <span class="leg-pill">🟦 Riquadro = Attività eseguita + Oggetti coinvolti</span>
-        <span class="leg-pill">➔ Freccia = Passaggio dell'oggetto da un'attività alla successiva</span>
-        <span class="leg-pill"><strong>singolo (1)</strong> = 1 oggetto | <strong>molti (*)</strong> = più oggetti</span>
-      </div>
-
       <!-- Large Direct Graph Canvas -->
-      <div class="dag-canvas-box" style="height: 360px;">
+      <div class="dag-canvas-box" style="height: 365px;">
         <div id="insp-cy" class="cy-canvas"></div>
       </div>
 
@@ -413,6 +450,52 @@
           </div>
           <div id="det-ring-legend" class="ring-mini-legend"></div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       POP-UP MODAL 2: SIDE-BY-SIDE COMPARISON OF 2 BEHAVIORS
+       ===================================================================== -->
+  <div class="modal-overlay hidden" id="compare-popup-modal">
+    <div class="modal-dialog modal-compare-xl">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h3 style="font-size:15.5px;font-weight:800;">⚖️ Confronto Diretto tra Behaviors</h3>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn info-btn-dark" aria-label="Informazioni Confronto">ⓘ</button>
+            <span class="info-tip-popover">
+              Confronto strutturale e temporale tra 2 Behaviors: i nodi con header <strong>verde</strong> rappresentano attività in comune, quelli con header <strong>giallo/ambra</strong> attività esclusive di quel Behavior. I badge oggetto mantengono i colori standard del dataset.
+            </span>
+          </span>
+        </div>
+        <button class="btn-close" id="btn-close-compare-modal" title="Chiudi confronto">✕</button>
+      </div>
+      <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
+      <div class="compare-grid compare-grid-2col" id="compare-grid"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       POP-UP MODAL 3: ABSTRACTION TREE EXPLORER (GAMMA)
+       ===================================================================== -->
+  <div class="modal-overlay hidden" id="abstraction-modal">
+    <div class="modal-dialog modal-abstraction-xl">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h3 style="font-size:15.5px;font-weight:800;">🎛️ Albero delle Configurazioni di Astrazione (&gamma;)</h3>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn info-btn-dark" aria-label="Informazioni Albero Astrazioni">ⓘ</button>
+            <span class="info-tip-popover">
+              Seleziona il livello di astrazione per ciascun tipo di oggetto nella propria gerarchia colorata. I livelli non compatibili con la combinazione corrente vengono disattivati automaticamente e le altre gerarchie si adattano al primo livello valido disponibile.
+            </span>
+          </span>
+        </div>
+        <button class="btn-close" id="btn-close-abstraction-modal" title="Chiudi">✕</button>
+      </div>
+      <div class="modal-body abstraction-modal-body">
+        <div class="abstraction-tree-container" id="abstraction-tree-container"></div>
+        <div class="abstraction-selected-summary" id="abstraction-selected-summary"></div>
       </div>
     </div>
   </div>
@@ -443,6 +526,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=19"></script>
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

@@ -1,13 +1,10 @@
 /* ==========================================================================
-   OCPM Behavior Analytics — Clean Controller with Always-On window.history
-   - Page 1: ONLY Situation Table + Behavior Distribution Chart
-   - Page 2: Behaviors List (accessible by clicking on zones / button, with
-             browser Back button returning to Page 1)
-   - Pop-up Modal: Explicit Behavior Direct Graph + KPIs (opened whenever a
-             Behavior B1..BN is clicked in Situation Table, Behaviors List,
-             or Regression Tree; also integrated with window.history!)
-   - Page 3: Regression Tree Causal Analysis on TC
-   - Page 4: Multi-level Abstraction Explorer (gamma)
+   OCPM Behavior Analytics — Frontend Controller
+   - Page 1: Situation Table (left) + Collapsible KPI-Range Behavior Distribution (right)
+   - Page 2: Behaviors List (header sorting, paper KPIs, max-2 comparison modal)
+   - Page 3: Visual Analytics (Focal Ego-Network Top/Flop + Uniform Bubble Map)
+   - Global Modals: Single Behavior UML Graph + Config Hover Tree,
+                    2-Behavior Comparison Modal, Abstraction Tree Modal, Data Loader
    ========================================================================== */
 
 if (window.cytoscape && window.cytoscapeDagre) {
@@ -19,36 +16,44 @@ const state = {
   cfgIdx: 0,
   unitFmt: "pretty", // 'pretty' | 'raw'
   activeTab: "tab-page1",
-  popupBehaviorIdx: null, // null when closed, integer behavior_idx when open
+  popupBehaviorIdx: null,
 
-  // Behavior-centric distribution filter
-  behThresholdPct: 20.0,
+  // Page 1 collapsible filter panel & KPI-range distribution
+  page1FilterCollapsed: false,
+  behThresholdPct: 20,
   activeBehZones: ["low", "mid", "high"],
   behDistData: null,
 
-  // Behaviors table state
+  // Page 2 Behaviors list
   behSearch: "",
   behSortBy: "S",
   behSortDir: "desc",
   selectedBehaviorIdx: 0,
   checkedBehaviorIndices: new Set(),
 
-  // Situation table state
+  // Page 1 Situation table
   peSearch: "",
   peSortBy: "pe_idx",
   peSortDir: "asc",
   peOffset: 0,
   peLimit: 50,
 
-  // Visual analysis state (Focal Ego-Network + 4-Quadrant Bubble Chart)
+  // Page 3 Visual analysis
   minJaccard: 0.25,
   focalBehaviorIdx: null,
   focalTopN: 5,
-  showIsolatedNodes: false,
+  focalMode: "top", // 'top' | 'flop'
   visZonesFilter: ["low", "mid", "high"],
   visualData: null,
+  visualDataThreshold: null,
+  netCompareMode: false,
+  netCompareSelected: [],
 
-  // Instances
+  // Abstraction tree modal draft state
+  draftCfg: [],
+  draftAnchorIdx: 0,
+
+  // Chart / Cytoscape instances
   behDistChart: null,
   pieChart: null,
   inspCy: null,
@@ -58,35 +63,28 @@ const state = {
   _isRestoringHistory: false,
 };
 
-const OBJECT_PALETTE = [
-  { bg: "#dbeafe", border: "#2563eb", text: "#1e3a8a" }, // Blue
-  { bg: "#ffedd5", border: "#ea580c", text: "#7c2d12" }, // Orange
-  { bg: "#dcfce7", border: "#16a34a", text: "#14532d" }, // Green
-  { bg: "#f3e8ff", border: "#9333ea", text: "#581c87" }, // Purple
-  { bg: "#ffe4e6", border: "#e11d48", text: "#881337" }, // Rose / Red
-  { bg: "#ccfbf1", border: "#0d9488", text: "#134e4a" }, // Teal
-  { bg: "#fef9c3", border: "#ca8a04", text: "#713f12" }, // Gold
-  { bg: "#e0e7ff", border: "#4f46e5", text: "#312e81" }, // Indigo
-  { bg: "#fae8ff", border: "#c026d3", text: "#701a75" }, // Fuchsia
-  { bg: "#cffafe", border: "#0891b2", text: "#164e63" }, // Cyan
+const FALLBACK_OBJECT_PALETTE = [
+  { bg: "#dbeafe", border: "#2563eb", text: "#1e3a8a" },
+  { bg: "#e0e7ff", border: "#4f46e5", text: "#312e81" },
+  { bg: "#f3e8ff", border: "#9333ea", text: "#581c87" },
+  { bg: "#fae8ff", border: "#c026d3", text: "#701a75" },
+  { bg: "#fce7f3", border: "#db2777", text: "#831843" },
+  { bg: "#cffafe", border: "#0891b2", text: "#164e63" },
+  { bg: "#e0f2fe", border: "#0284c7", text: "#0c4a6e" },
+  { bg: "#ccfbf1", border: "#0d9488", text: "#134e4a" },
+  { bg: "#ede9fe", border: "#7c3aed", text: "#4c1d95" },
+  { bg: "#e2e8f0", border: "#475569", text: "#1e293b" },
 ];
-
-const _objColorCache = new Map();
 
 function getObjectColor(objType) {
   const key = String(objType || "").trim();
-  if (!key) return OBJECT_PALETTE[0];
-  if (_objColorCache.has(key)) return _objColorCache.get(key);
-
-  const types = (state.meta && state.meta.types) || [];
-  let idx = types.indexOf(key);
-  if (idx < 0) {
-    // Assign next unused palette slot deterministically so different objects always get distinct colors!
-    idx = _objColorCache.size;
+  const serverColors = state.meta && state.meta.object_colors;
+  if (serverColors && serverColors[key]) {
+    return serverColors[key];
   }
-  const color = OBJECT_PALETTE[idx % OBJECT_PALETTE.length];
-  _objColorCache.set(key, color);
-  return color;
+  const types = (state.meta && state.meta.types) || [];
+  const idx = Math.max(0, types.indexOf(key));
+  return FALLBACK_OBJECT_PALETTE[idx % FALLBACK_OBJECT_PALETTE.length];
 }
 
 function formatTC(val) {
@@ -104,7 +102,7 @@ function formatTC(val) {
 }
 
 // ============================================================================
-// ALWAYS-ON BROWSER HISTORY MANAGER (pushState / popstate)
+// BROWSER HISTORY MANAGER (pushState / popstate)
 // ============================================================================
 function buildHistorySnapshot() {
   return {
@@ -139,8 +137,7 @@ async function restoreFromHistoryState(snap) {
     let cfgChanged = false;
     if (typeof snap.cfgIdx === "number" && snap.cfgIdx !== state.cfgIdx) {
       state.cfgIdx = snap.cfgIdx;
-      const selCfg = document.getElementById("select-cfg");
-      if (selCfg) selCfg.value = state.cfgIdx;
+      updateTopbarCfgLabel();
       cfgChanged = true;
     }
 
@@ -173,14 +170,13 @@ async function restoreFromHistoryState(snap) {
 }
 
 // ============================================================================
-// INITIALIZATION
+// INITIALIZATION & METADATA
 // ============================================================================
 async function initApp() {
   bindEvents();
   await loadMetadata();
   await refreshAll(false);
 
-  // Set initial history state so Back button always has a baseline
   const initSnap = buildHistorySnapshot();
   window.history.replaceState(initSnap, "", buildUrlHash(initSnap));
 
@@ -204,25 +200,30 @@ async function loadMetadata() {
 
   document.getElementById("input-folder-path").value = data.data_dir || "";
 
-  const selCfg = document.getElementById("select-cfg");
-  selCfg.innerHTML = "";
   let firstValid = 0;
   data.configurations.forEach((c, idx) => {
     if (c.n_behaviors > 0 && data.configurations[firstValid].n_behaviors === 0) {
       firstValid = idx;
     }
-    const opt = document.createElement("option");
-    opt.value = c.cfg_idx;
-    opt.textContent = `[γ #${c.cfg_idx}] (${c.cfg.join(",")}) ${c.label} — ${c.n_behaviors} Behaviors`;
-    selCfg.appendChild(opt);
   });
   state.cfgIdx = firstValid;
-  selCfg.value = state.cfgIdx;
+  updateTopbarCfgLabel();
+}
 
-  renderAbstractionsTab();
+function updateTopbarCfgLabel() {
+  const lblEl = document.getElementById("topbar-cfg-label");
+  const btnEl = document.getElementById("btn-open-abstraction-modal");
+  if (!state.meta || !lblEl) return;
+  const c = state.meta.configurations[state.cfgIdx];
+  if (!c) return;
+  lblEl.textContent = `γ #${c.cfg_idx} (${c.cfg.join(",")}) · ${c.n_behaviors} Beh`;
+  if (btnEl) {
+    btnEl.title = `Configurazione attiva: ${c.label} — Clicca per aprire l'albero delle astrazioni`;
+  }
 }
 
 async function refreshAll(recordHistory = false) {
+  updateTopbarCfgLabel();
   await Promise.all([
     loadBehaviorDistributionAndList(),
     loadSituationTable(),
@@ -233,12 +234,236 @@ async function refreshAll(recordHistory = false) {
   if (state.popupBehaviorIdx !== null) {
     await openBehaviorPopup(state.popupBehaviorIdx, false);
   }
-  renderAbstractionsTab();
   if (recordHistory) pushAppHistory();
 }
 
 // ============================================================================
-// PAGE 1: BEHAVIOR-CENTRIC DISTRIBUTION CHART & 3 COHORT CARDS
+// GLOBAL ABSTRACTION TREE MODAL (CASCADING HIERARCHIES + STANDARDIZED COLORS)
+// ============================================================================
+function arraysEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function findExactConfig(cfgTuple) {
+  const cfgs = (state.meta && state.meta.configurations) || [];
+  return cfgs.find((c) => arraysEqual(c.cfg, cfgTuple)) || null;
+}
+
+function findBestCompatibleConfig(targetCfg, anchorObjIdx, anchorLevel) {
+  const cfgs = (state.meta && state.meta.configurations) || [];
+  const candidates = cfgs.filter((c) => c.cfg[anchorObjIdx] === anchorLevel);
+  if (!candidates.length) return null;
+
+  candidates.sort((a, b) => {
+    let diffA = 0;
+    let diffB = 0;
+    for (let i = 0; i < targetCfg.length; i++) {
+      if (a.cfg[i] !== targetCfg[i]) diffA++;
+      if (b.cfg[i] !== targetCfg[i]) diffB++;
+    }
+    if (diffA !== diffB) return diffA - diffB;
+    for (let i = 0; i < a.cfg.length; i++) {
+      if (a.cfg[i] !== b.cfg[i]) return a.cfg[i] - b.cfg[i];
+    }
+    return a.cfg_idx - b.cfg_idx;
+  });
+  return candidates[0];
+}
+
+function buildConfigTreeHtml(cfgTuple, interactive = false, anchorIdx = 0) {
+  const types = (state.meta && state.meta.types) || [];
+  const levelNames = (state.meta && state.meta.level_names) || {};
+  const configs = (state.meta && state.meta.configurations) || [];
+
+  return types
+    .map((t, tIdx) => {
+      const levels = levelNames[t] || [];
+      const activeLv = cfgTuple[tIdx];
+      const pal = getObjectColor(t);
+
+      const nodesHtml = levels
+        .map((lvName, lvIdx) => {
+          const isSelected = lvIdx === activeLv;
+          if (!interactive) {
+            return `<span class="tree-lv-node ${isSelected ? "selected" : ""}" style="${
+              isSelected
+                ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
+                : `background:#ffffff;color:#475569;border-color:#cbd5e1;`
+            }">Lv.${lvIdx}: ${lvName}</span>`;
+          }
+
+          // Interactive compatibility check
+          const existsGlobally = configs.some((c) => c.cfg[tIdx] === lvIdx);
+          const compatibleWithAnchor =
+            tIdx === anchorIdx
+              ? existsGlobally
+              : configs.some((c) => c.cfg[tIdx] === lvIdx && c.cfg[anchorIdx] === cfgTuple[anchorIdx]);
+
+          const testTuple = [...cfgTuple];
+          testTuple[tIdx] = lvIdx;
+          const isDirectMatch = Boolean(findExactConfig(testTuple));
+          const requiresCascade = compatibleWithAnchor && !isDirectMatch;
+
+          let cls = "tree-lv-btn";
+          if (isSelected) cls += " selected";
+          else if (!compatibleWithAnchor) cls += " disabled";
+          else if (requiresCascade) cls += " cascade-hint";
+
+          const styleStr = isSelected
+            ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
+            : compatibleWithAnchor
+            ? `background:${pal.bg};color:${pal.text};border-color:${pal.border};`
+            : "";
+
+          const titleStr = !existsGlobally
+            ? "Livello non presente in alcuna configurazione minata"
+            : !compatibleWithAnchor
+            ? `Incompatibile con ${types[anchorIdx]}:${(levelNames[types[anchorIdx]] || [])[cfgTuple[anchorIdx]]}`
+            : requiresCascade
+            ? "Clicca per selezionare (adatterà automaticamente gli altri oggetti compatibili)"
+            : "Clicca per selezionare questo livello";
+
+          return `<button type="button" class="${cls}" data-tidx="${tIdx}" data-lv="${lvIdx}" ${
+            !compatibleWithAnchor ? "disabled" : ""
+          } style="${styleStr}" title="${titleStr}">Lv.${lvIdx}: ${lvName}${
+            requiresCascade && !isSelected ? " ⇄" : ""
+          }</button>`;
+        })
+        .join(`<span class="tree-arrow">➔</span>`);
+
+      return `
+        <div class="tree-branch-row" style="border-left:4px solid ${pal.border};background:${pal.bg}22;">
+          <div class="tree-obj-badge" style="background:${pal.bg};color:${pal.text};border:1.5px solid ${pal.border};">
+            <span class="obj-color-dot" style="background:${pal.border};"></span>
+            ${t}
+          </div>
+          <div class="tree-levels-chain">${nodesHtml}</div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function openAbstractionModal() {
+  if (!state.meta) return;
+  const currentCfg = state.meta.configurations[state.cfgIdx];
+  state.draftCfg = currentCfg ? [...currentCfg.cfg] : [];
+  state.draftAnchorIdx = 0;
+  renderAbstractionModalContent();
+  document.getElementById("abstraction-modal")?.classList.remove("hidden");
+}
+
+function closeAbstractionModal() {
+  document.getElementById("abstraction-modal")?.classList.add("hidden");
+}
+
+function renderAbstractionModalContent() {
+  const treeEl = document.getElementById("abstraction-tree-container");
+  const sumEl = document.getElementById("abstraction-selected-summary");
+  if (!treeEl || !sumEl || !state.meta) return;
+
+  treeEl.innerHTML = buildConfigTreeHtml(state.draftCfg, true, state.draftAnchorIdx);
+
+  treeEl.querySelectorAll(".tree-lv-btn:not(:disabled)").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tIdx = Number(btn.dataset.tidx);
+      const lv = Number(btn.dataset.lv);
+      state.draftAnchorIdx = tIdx;
+
+      const candidate = [...state.draftCfg];
+      candidate[tIdx] = lv;
+      const exact = findExactConfig(candidate);
+      if (exact) {
+        state.draftCfg = [...exact.cfg];
+      } else {
+        const snapped = findBestCompatibleConfig(state.draftCfg, tIdx, lv);
+        if (snapped) {
+          state.draftCfg = [...snapped.cfg];
+        }
+      }
+      renderAbstractionModalContent();
+    });
+  });
+
+  const matched = findExactConfig(state.draftCfg);
+  if (!matched) {
+    sumEl.innerHTML = `<div class="abs-summary-empty">⚠️ Combinazione non presente nel file minato.</div>`;
+    return;
+  }
+
+  const types = state.meta.types || [];
+  const levelNames = state.meta.level_names || {};
+  const chipsHtml = types
+    .map((t, i) => {
+      const pal = getObjectColor(t);
+      const lvIdx = matched.cfg[i];
+      const lvName = (levelNames[t] && levelNames[t][lvIdx]) || `lv${lvIdx}`;
+      return `<span class="obj-color-chip" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
+        <span class="obj-color-dot" style="background:${pal.border};"></span><strong>${t}</strong>: ${lvName}
+      </span>`;
+    })
+    .join("");
+
+  const isCurrent = matched.cfg_idx === state.cfgIdx;
+
+  sumEl.innerHTML = `
+    <div class="abs-summary-card">
+      <div class="abs-summary-top">
+        <div>
+          <span class="beh-id-badge">γ #${matched.cfg_idx}</span>
+          <code class="abs-tuple-code">(${matched.cfg.join(", ")})</code>
+          ${isCurrent ? `<span class="band-val low" style="margin-left:6px;">✓ Attualmente Attiva</span>` : ""}
+        </div>
+        <button type="button" class="btn btn-primary" id="btn-apply-abstraction-cfg">
+          ${isCurrent ? "✓ Mantieni Configurazione" : "✓ Attiva Questa Configurazione"}
+        </button>
+      </div>
+      <div class="abs-summary-chips">${chipsHtml}</div>
+      <div class="abs-summary-metrics">
+        <div class="abs-metric-box">
+          <span class="abs-m-lbl">Behaviors Estratti</span>
+          <strong>${matched.n_behaviors}</strong>
+        </div>
+        <div class="abs-metric-box">
+          <span class="abs-m-lbl">Classi di Equivalenza (K)</span>
+          <strong>${matched.K}</strong>
+        </div>
+        <div class="abs-metric-box">
+          <span class="abs-m-lbl">Compressione</span>
+          <strong>${(matched.compression * 100).toFixed(1)}%</strong>
+        </div>
+        <div class="abs-metric-box">
+          <span class="abs-m-lbl">Riduzione</span>
+          <strong>${(matched.reduction * 100).toFixed(1)}%</strong>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("btn-apply-abstraction-cfg")?.addEventListener("click", () => {
+    if (matched.cfg_idx !== state.cfgIdx) {
+      state.cfgIdx = matched.cfg_idx;
+      state.selectedBehaviorIdx = 0;
+      state.checkedBehaviorIndices.clear();
+      state.netCompareSelected = [];
+      state.focalBehaviorIdx = null;
+      state.peOffset = 0;
+      updateCompareBtn();
+      updateNetCompareUi();
+      closeAbstractionModal();
+      refreshAll(true);
+    } else {
+      closeAbstractionModal();
+    }
+  });
+}
+
+// ============================================================================
+// PAGE 1: KPI-RANGE BEHAVIOR DISTRIBUTION CHART & 3 COHORT CARDS
 // ============================================================================
 async function loadBehaviorDistributionAndList() {
   const url = `/api/behavior-distribution?cfg_idx=${state.cfgIdx}&threshold_pct=${state.behThresholdPct}`;
@@ -248,10 +473,10 @@ async function loadBehaviorDistributionAndList() {
 
   state.behDistData = data;
 
-  const half = (data.threshold_pct / 2).toFixed(0);
-  const mid = (100 - data.threshold_pct).toFixed(0);
+  const half = (data.threshold_pct / 2).toFixed(1).replace(/\.0$/, "");
+  const mid = (100 - data.threshold_pct).toFixed(1).replace(/\.0$/, "");
   document.getElementById("beh-tail-hint").textContent =
-    `(${half}% Behaviors Veloci | ${mid}% Behaviors Medi | ${half}% Behaviors Lenti — TC medio log: ${formatTC(data.global_pe_tc_mean)})`;
+    `(${half}% range TC Veloci | ${mid}% Medi | ${half}% range TC Lenti — TC medio log: ${formatTC(data.global_pe_tc_mean)})`;
 
   ["low", "mid", "high"].forEach((zk) => {
     const z = data.zones[zk] || { count: 0, pct: 0, avg_tc: 0, avg_support: 0 };
@@ -262,10 +487,19 @@ async function loadBehaviorDistributionAndList() {
 
   renderBehaviorDistributionChart(data);
   renderBehaviorsTable();
+
+  // Keep Page 3 synchronized with updated threshold/zones if open or previously loaded
+  if (state.activeTab === "tab-visual") {
+    await loadVisualBehaviorAnalysis();
+  } else {
+    state.visualData = null;
+  }
 }
 
 function renderBehaviorDistributionChart(data) {
-  const ctx = document.getElementById("beh-distribution-chart").getContext("2d");
+  const canvas = document.getElementById("beh-distribution-chart");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
   const bins = data.bins || [];
 
   const labels = bins.map((b) => formatTC(b.center));
@@ -287,30 +521,32 @@ function renderBehaviorDistributionChart(data) {
   const cutLinesPlugin = {
     id: "behCutLines",
     afterDraw(chart) {
-      if (bins.length < 3) return;
-      const { ctx: c, chartArea, scales } = chart;
-      const xAxis = scales.x;
-      if (!xAxis) return;
+      if (bins.length < 2) return;
+      const { ctx: c, chartArea } = chart;
+      if (!chartArea) return;
 
-      function getX(val) {
-        for (let i = 0; i < bins.length; i++) {
-          if (val >= bins[i].start && val <= bins[i].end) return xAxis.getPixelForValue(i);
-        }
-        return null;
-      }
+      const vMin = Number(data.min ?? 0);
+      const vMax = Number(data.max ?? 0);
+      const span = vMax - vMin;
+      if (span <= 0) return;
+
+      const areaW = chartArea.right - chartArea.left;
+      const getX = (val) => {
+        const frac = Math.max(0, Math.min(1, (val - vMin) / span));
+        return chartArea.left + frac * areaW;
+      };
 
       const lines = [
-        { val: data.low_cut, color: "#16a34a", lbl: "Veloci" },
-        { val: data.mean, color: "#0f172a", lbl: "TC Medio" },
-        { val: data.high_cut, color: "#dc2626", lbl: "Lenti" },
+        { val: data.low_cut, color: "#16a34a", lbl: "Veloci", yOff: 12 },
+        { val: data.mean, color: "#0f172a", lbl: "TC Medio", yOff: 24 },
+        { val: data.high_cut, color: "#dc2626", lbl: "Lenti", yOff: 12 },
       ];
       lines.forEach((ln) => {
         const x = getX(ln.val);
-        if (x === null) return;
         c.save();
         c.beginPath();
         c.setLineDash([5, 4]);
-        c.lineWidth = 1.7;
+        c.lineWidth = 1.8;
         c.strokeStyle = ln.color;
         c.moveTo(x, chartArea.top);
         c.lineTo(x, chartArea.bottom);
@@ -318,7 +554,7 @@ function renderBehaviorDistributionChart(data) {
         c.fillStyle = ln.color;
         c.font = "bold 10px Inter, sans-serif";
         c.textAlign = "center";
-        c.fillText(ln.lbl, x, chartArea.top + 10);
+        c.fillText(ln.lbl, x, chartArea.top + ln.yOff);
         c.restore();
       });
     },
@@ -343,7 +579,7 @@ function renderBehaviorDistributionChart(data) {
         },
         {
           type: "bar",
-          label: "N° Behaviors (clicca per vedere la lista)",
+          label: "N° Behaviors (clicca per filtrare)",
           data: counts,
           backgroundColor: bgColors,
           borderColor: borderColors,
@@ -358,11 +594,11 @@ function renderBehaviorDistributionChart(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: { duration: 120 },
       onClick: (_e, els) => {
         if (!els || !els.length) return;
         const b = bins[els[0].index];
         if (b && b.zone) {
-          // Clicking a bar filters to that zone and navigates to Lista Behaviors (with Back button support!)
           state.activeBehZones = [b.zone];
           ["low", "mid", "high"].forEach((zk) => {
             document.getElementById(`bcard-${zk}`)?.classList.toggle("active", state.activeBehZones.includes(zk));
@@ -421,9 +657,29 @@ function toggleBehZone(zoneKey) {
   pushAppHistory();
 }
 
+function setPage1FilterCollapsed(collapsed) {
+  state.page1FilterCollapsed = collapsed;
+  const grid = document.getElementById("page1-split-grid");
+  const toggleBtn = document.getElementById("btn-toggle-page1-filter");
+  grid?.classList.toggle("right-collapsed", collapsed);
+  if (toggleBtn) {
+    toggleBtn.textContent = collapsed ? "📊 Mostra Distribuzione & Filtri" : "▶ Nascondi Filtri";
+  }
+  if (!collapsed) {
+    setTimeout(() => {
+      if (state.behDistChart) state.behDistChart.resize();
+    }, 220);
+  }
+}
+
 // ============================================================================
-// PAGE 1 (LEFT): SITUATION TABLE (Click B1..BN opens Behavior Pop-up Modal!)
+// PAGE 1 (LEFT): SITUATION TABLE (Sorting in PE, TC, S headers only)
 // ============================================================================
+function renderSituationSortArrow(colKey) {
+  if (state.peSortBy !== colKey) return `<span class="header-sort-ind muted">⇅</span>`;
+  return `<span class="header-sort-ind">${state.peSortDir === "asc" ? "▲" : "▼"}</span>`;
+}
+
 async function loadSituationTable() {
   const params = new URLSearchParams({
     cfg_idx: state.cfgIdx,
@@ -442,18 +698,41 @@ async function loadSituationTable() {
   const thead = document.getElementById("situation-thead");
   const tbody = document.getElementById("situation-tbody");
   const headers = data.behavior_headers || [];
-  const activeColIdx = state.selectedBehaviorIdx;
 
-  let hHtml = `<tr><th class="sticky-col-left">Process Execution (PE)</th>`;
+  let hHtml = `<tr>
+    <th class="sticky-col-left sit-sortable-th" data-sort="pe_idx" title="Clicca per ordinare per Process Execution">
+      Process Execution (PE) ${renderSituationSortArrow("pe_idx")}
+    </th>`;
   headers.forEach((bh) => {
-    hHtml += `<th class="sit-beh-th" data-bidx="${bh.behavior_idx}" style="cursor:pointer;" title="Clicca per aprire il Pop-up del Grafo di ${bh.id} (Supporto=${bh.support_global} PE)">
+    hHtml += `<th class="sit-beh-th" data-bidx="${bh.behavior_idx}" style="cursor:pointer;" title="Clicca per aprire il Pop-up del Grafo di ${bh.id} (S = ${bh.support_global} PE)">
       <span style="text-decoration:underline;color:#1d4ed8;">${bh.id}</span> 🔍
     </th>`;
   });
-  hHtml += `<th style="background:#fef3c7;">TC (Tempo Completamento)</th><th style="background:#e0e7ff;">S (N° Behaviors)</th></tr>`;
+  hHtml += `
+    <th class="sit-sortable-th" data-sort="TC" style="background:#fef3c7;" title="Clicca per ordinare per Tempo di Completamento (TC)">
+      TC ${renderSituationSortArrow("TC")}
+    </th>
+    <th class="sit-sortable-th" data-sort="S" style="background:#e0e7ff;" title="Clicca per ordinare per numero di Behaviors attivi (S)">
+      S ${renderSituationSortArrow("S")}
+    </th>
+  </tr>`;
   thead.innerHTML = hHtml;
 
-  // Clicking on any B1..BN column header opens the Behavior Pop-up Modal
+  // Sortable columns: PE, TC, S (NO sorting on B1..BN)
+  thead.querySelectorAll(".sit-sortable-th").forEach((th) => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.sort;
+      if (state.peSortBy === col) {
+        state.peSortDir = state.peSortDir === "asc" ? "desc" : "asc";
+      } else {
+        state.peSortBy = col;
+        state.peSortDir = col === "pe_idx" ? "asc" : "desc";
+      }
+      state.peOffset = 0;
+      loadSituationTable();
+    });
+  });
+
   thead.querySelectorAll(".sit-beh-th").forEach((th) => {
     th.addEventListener("click", () => {
       const bIdx = Number(th.dataset.bidx);
@@ -482,7 +761,6 @@ async function loadSituationTable() {
       })
       .join("");
 
-    // Also allow clicking any 'Y' cell in the Situation Table to open that Behavior's Pop-up
     tbody.querySelectorAll(".sit-cell-click").forEach((td) => {
       td.addEventListener("click", () => {
         const bIdx = Number(td.dataset.bidx);
@@ -502,13 +780,27 @@ async function loadSituationTable() {
 }
 
 // ============================================================================
-// PAGE 2: BEHAVIORS LIST TABLE
+// PAGE 2: BEHAVIORS LIST TABLE (Header sorting, standardized colors, max 2 compare)
 // ============================================================================
+function updateBehaviorsHeaderArrows() {
+  document.querySelectorAll("#behaviors-table .sort-arrow").forEach((el) => {
+    const col = el.dataset.col;
+    if (col === state.behSortBy) {
+      el.textContent = state.behSortDir === "desc" ? "▼" : "▲";
+      el.classList.remove("muted");
+    } else {
+      el.textContent = "⇅";
+      el.classList.add("muted");
+    }
+  });
+}
+
 function renderBehaviorsTable() {
   const tbody = document.getElementById("behaviors-tbody");
   if (!state.behDistData || !tbody) return;
 
-  // Render active zone filter pills inside Page 2 toolbar so user can also toggle them from Page 2
+  updateBehaviorsHeaderArrows();
+
   const pillsBar = document.getElementById("active-zones-pills-bar");
   if (pillsBar) {
     const zMeta = {
@@ -530,7 +822,7 @@ function renderBehaviorsTable() {
   const allBehs = state.behDistData.behaviors || [];
   const q = state.behSearch.trim().toLowerCase();
 
-  let filtered = allBehs.filter((b) => {
+  const filtered = allBehs.filter((b) => {
     if (!state.activeBehZones.includes(b.zone)) return false;
     if (q) {
       const matchId = b.id.toLowerCase().includes(q);
@@ -545,6 +837,7 @@ function renderBehaviorsTable() {
   filtered.sort((a, b) => {
     if (state.behSortBy === "id") return mult * (a.behavior_idx - b.behavior_idx);
     if (state.behSortBy === "TC") return mult * (a.TC - b.TC);
+    if (state.behSortBy === "TC_comp") return mult * (a.TC_comp - b.TC_comp);
     if (state.behSortBy === "improvement") return mult * (a.improvement - b.improvement);
     return mult * (a.S - b.S);
   });
@@ -555,11 +848,13 @@ function renderBehaviorsTable() {
   }
 
   const maxS = Math.max(1, ...allBehs.map((b) => b.S));
+  const limitReached = state.checkedBehaviorIndices.size >= 2;
 
   tbody.innerHTML = filtered
     .map((b) => {
       const isSel = b.behavior_idx === state.selectedBehaviorIdx;
       const isChk = state.checkedBehaviorIndices.has(b.behavior_idx);
+      const disableChk = limitReached && !isChk;
       const sBarW = Math.min(100, Math.max(5, Math.round((100 * b.S) / maxS)));
       const zBadge =
         b.zone === "low"
@@ -568,7 +863,14 @@ function renderBehaviorsTable() {
           ? `<span class="band-val high">🔴 Lento</span>`
           : `<span class="band-val mid">🟡 Medio</span>`;
 
-      const objs = (b.objects_involved || []).map((o) => `<span class="obj-chip">${o}</span>`).join("");
+      const objs = (b.objects_involved || [])
+        .map((o) => {
+          const pal = getObjectColor(o);
+          return `<span class="obj-color-chip" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
+            <span class="obj-color-dot" style="background:${pal.border};"></span>${o}
+          </span>`;
+        })
+        .join("");
 
       const imp = b.improvement;
       const impHtml =
@@ -580,12 +882,14 @@ function renderBehaviorsTable() {
 
       return `<tr class="${isSel ? "selected-row" : ""}" data-bidx="${b.behavior_idx}">
         <td style="text-align:center;" class="chk-cell">
-          <input type="checkbox" class="beh-chk" data-bidx="${b.behavior_idx}" ${isChk ? "checked" : ""} />
+          <input type="checkbox" class="beh-chk" data-bidx="${b.behavior_idx}" ${isChk ? "checked" : ""} ${
+            disableChk ? 'disabled title="Puoi confrontare massimo 2 Behaviors alla volta"' : ""
+          } />
         </td>
         <td><span class="beh-id-badge">${b.id}</span></td>
         <td>
           <div style="font-weight:700;color:var(--text-main);">${b.short_flow}</div>
-          <div style="margin-top:3px;">${zBadge} ${objs}</div>
+          <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">${zBadge} ${objs}</div>
         </td>
         <td>
           <div class="supp-bar-wrap">
@@ -617,21 +921,31 @@ function renderBehaviorsTable() {
   tbody.querySelectorAll(".beh-chk").forEach((chk) => {
     chk.addEventListener("change", () => {
       const bIdx = Number(chk.dataset.bidx);
-      if (chk.checked) state.checkedBehaviorIndices.add(bIdx);
-      else state.checkedBehaviorIndices.delete(bIdx);
+      if (chk.checked) {
+        if (state.checkedBehaviorIndices.size < 2) {
+          state.checkedBehaviorIndices.add(bIdx);
+        } else {
+          chk.checked = false;
+        }
+      } else {
+        state.checkedBehaviorIndices.delete(bIdx);
+      }
       updateCompareBtn();
+      renderBehaviorsTable();
     });
   });
 }
 
 function updateCompareBtn() {
   const cnt = state.checkedBehaviorIndices.size;
-  document.getElementById("compare-count").textContent = cnt;
-  document.getElementById("btn-open-compare").disabled = cnt < 2;
+  const cntEl = document.getElementById("compare-count");
+  const btnEl = document.getElementById("btn-open-compare");
+  if (cntEl) cntEl.textContent = cnt;
+  if (btnEl) btnEl.disabled = cnt !== 2;
 }
 
 // ============================================================================
-// POP-UP MODAL: EXPLICIT DIRECT BEHAVIOR GRAPH & KPIs (Synced with History)
+// POP-UP MODAL: SINGLE BEHAVIOR GRAPH (UML Class Style + Hover Config Tree)
 // ============================================================================
 async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   state.selectedBehaviorIdx = behaviorIdx;
@@ -640,7 +954,6 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   const modal = document.getElementById("behavior-popup-modal");
   modal.classList.remove("hidden");
 
-  // Highlight selected behavior in tables
   renderBehaviorsTable();
   loadSituationTable();
 
@@ -652,8 +965,31 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   document.getElementById("insp-badge-id").textContent = data.id;
   document.getElementById("insp-title").textContent = data.description.short_name;
   document.getElementById("insp-subtitle").textContent =
-    `${data.classification} — ${data.description.n_activities} attività, ${data.description.n_flows} flussi di oggetti (Livello γ: ${data.description.abstraction_level})`;
+    `${data.classification} — ${data.description.n_activities} attività, ${data.description.n_flows} flussi`;
   document.querySelectorAll(".b-ref").forEach((el) => (el.textContent = data.id));
+
+  // Standardized colored chips + full configuration tree hover popover
+  const cfgObj = state.meta && state.meta.configurations[state.cfgIdx];
+  const types = (state.meta && state.meta.types) || [];
+  const levelNames = (state.meta && state.meta.level_names) || {};
+  if (cfgObj) {
+    document.getElementById("insp-cfg-pill-text").textContent = `Config γ #${cfgObj.cfg_idx} (${cfgObj.cfg.join(",")})`;
+    document.getElementById("insp-cfg-object-chips").innerHTML = types
+      .map((t, i) => {
+        const pal = getObjectColor(t);
+        const lvIdx = cfgObj.cfg[i];
+        const lvName = (levelNames[t] && levelNames[t][lvIdx]) || `lv${lvIdx}`;
+        return `<span class="obj-color-chip obj-color-chip-sm" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
+          <span class="obj-color-dot" style="background:${pal.border};"></span><strong>${t}</strong>: ${lvName}
+        </span>`;
+      })
+      .join("");
+
+    document.getElementById("insp-cfg-tree-popover").innerHTML = `
+      <div class="cfg-tree-pop-title">🎛️ Gerarchia Configurazione Attiva (γ #${cfgObj.cfg_idx})</div>
+      <div class="cfg-tree-pop-body">${buildConfigTreeHtml(cfgObj.cfg, false)}</div>
+    `;
+  }
 
   const gs = data.global_stats;
   document.getElementById("insp-val-s").textContent = `${gs.S} PE (${gs.support_pct}%)`;
@@ -664,7 +1000,6 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   impEl.textContent = (gs.improvement > 0 ? "+" : "") + formatTC(gs.improvement);
   impEl.className = "insp-kpi-val " + (gs.improvement > 0 ? "pos-imp" : gs.improvement < 0 ? "neg-imp" : "");
 
-  // Render Direct Explicit Graph inside the popup
   const container = document.getElementById("insp-cy");
   if (state.inspCy) state.inspCy.destroy();
   state.inspCy = renderExplicitDagCytoscape(container, data.dag);
@@ -676,7 +1011,6 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
     }
   }, 60);
 
-  // Render step-by-step plain-language flow explanation
   const stepsEl = document.getElementById("insp-steps-explanation");
   const rels = data.description.edge_relations || [];
   if (rels.length === 0) {
@@ -724,7 +1058,6 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
   const objs = ele.data("objects") || [];
   const rows = objs.length > 0 ? objs : [{ type: "nessun oggetto", cardinality: "-" }];
 
-  // Header & Border theme (Default Blue, Green if shared in comparison, Amber if exclusive in comparison)
   let headerBg = "#1e40af";
   let cardBorder = "#1d4ed8";
   if (exclSet.has(actRaw)) {
@@ -751,34 +1084,25 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
     const cardText = card === "-" ? "-" : isMulti ? "molti (*)" : "singolo (1)";
     const pal = getObjectColor(oType);
 
-    // Subtle row separator line
     const sepLine =
-      i > 0
-        ? `<line x1="8" y1="${ry}" x2="${w - 8}" y2="${ry}" stroke="#e2e8f0" stroke-width="1"/>`
-        : "";
+      i > 0 ? `<line x1="8" y1="${ry}" x2="${w - 8}" y2="${ry}" stroke="#e2e8f0" stroke-width="1"/>` : "";
 
-    // Left colored pill for the object name + Right cardinality badge
     const pillW = Math.min(w - 102, Math.max(58, oType.length * 7.2 + 24));
     rowsSvg += `
       ${sepLine}
-      <!-- Colored Object Pill (Distinct color per Object!) -->
-      <rect x="10" y="${ry + 4}" width="${pillW}" height="19" rx="5" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.3"/>
+      <rect x="10" y="${ry + 4}" width="${pillW}" height="19" rx="5" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.4"/>
       <circle cx="19" cy="${ry + 13.5}" r="3.8" fill="${pal.border}"/>
       <text x="27" y="${ry + 17.5}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="${pal.text}">${escapeXml(oType)}</text>
-      <!-- Cardinality Badge on the right -->
       <rect x="${w - 82}" y="${ry + 4.5}" width="72" height="18" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
       <text x="${w - 46}" y="${ry + 17}" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#334155">${escapeXml(cardText)}</text>
     `;
   });
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-    <!-- Card Body -->
     <rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="8" fill="#ffffff" stroke="${cardBorder}" stroke-width="2.5"/>
-    <!-- UML Class Header Compartment (Event / Activity Name) -->
     <path d="M 1.5 9.5 Q 1.5 1.5 9.5 1.5 L ${w - 9.5} 1.5 Q ${w - 1.5} 1.5 ${w - 1.5} 9.5 L ${w - 1.5} ${headerH} L 1.5 ${headerH} Z" fill="${headerBg}"/>
     <text x="${w / 2}" y="22" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" letter-spacing="0.4">${escapeXml(actTitle)}</text>
     <line x1="1.5" y1="${headerH}" x2="${w - 1.5}" y2="${headerH}" stroke="${cardBorder}" stroke-width="2"/>
-    <!-- UML Attributes Compartment (Objects & Cardinalities) -->
     ${rowsSvg}
   </svg>`;
 
@@ -885,7 +1209,7 @@ function renderExplicitDagCytoscape(container, dagData, sharedActs = [], exclAct
     container,
     elements,
     style: buildExplicitDagStylesheet(sharedActs, exclActs),
-    userZoomingEnabled: false, // Prevents mouse wheel scroll from accidentally zooming the graph away!
+    userZoomingEnabled: false,
     userPanningEnabled: true,
     minZoom: 0.35,
     maxZoom: 2.2,
@@ -893,7 +1217,7 @@ function renderExplicitDagCytoscape(container, dagData, sharedActs = [], exclAct
       name: window.cytoscapeDagre ? "dagre" : "breadthfirst",
       rankDir: "LR",
       nodeSep: 70,
-      rankSep: 185, // Wide horizontal gap between nodes so edge labels never get covered!
+      rankSep: 185,
       edgeSep: 35,
       padding: 28,
     },
@@ -937,23 +1261,23 @@ function renderMiniDonut(data) {
 }
 
 // ============================================================================
-// SIDE-BY-SIDE COMPARISON OF BEHAVIORS (Direct Explicit DAGs)
+// POP-UP MODAL 2: SIDE-BY-SIDE COMPARISON OF 2 BEHAVIORS
 // ============================================================================
-async function runBehaviorComparison() {
-  const ids = Array.from(state.checkedBehaviorIndices);
-  if (ids.length < 2) return;
+async function runBehaviorComparison(overrideIndices = null) {
+  const ids = overrideIndices ? overrideIndices.slice(0, 2) : Array.from(state.checkedBehaviorIndices).slice(0, 2);
+  if (ids.length !== 2) return;
 
   const res = await fetch(`/api/phase3/compare?cfg_idx=${state.cfgIdx}&kpi=TC&ids=${ids.join(",")}`);
   const data = await res.json();
   if (data.status !== "ok") return;
 
-  const panel = document.getElementById("compare-inline-panel");
-  panel.classList.remove("hidden");
+  const modal = document.getElementById("compare-popup-modal");
+  modal.classList.remove("hidden");
 
   const ov = data.overlap;
   document.getElementById("compare-overlap-banner").innerHTML = `
-    <div><strong>Attività in Comune (in verde):</strong> ${ov.shared_activities.join(", ") || "Nessuna"}</div>
-    <div><strong>Esecuzioni (PE) con entrambi i Behaviors:</strong> ${ov.pe_co_occurrence_count} PE (Sovrapposizione Jaccard: ${ov.pe_jaccard_pct}%)</div>
+    <div><strong>Attività in Comune (header verde):</strong> ${ov.shared_activities.join(", ") || "Nessuna"}</div>
+    <div><strong>Esecuzioni (PE) con entrambi:</strong> ${ov.pe_co_occurrence_count} PE (Jaccard: ${ov.pe_jaccard_pct}%)</div>
   `;
 
   state.compareCyList.forEach((cy) => cy.destroy());
@@ -969,33 +1293,44 @@ async function runBehaviorComparison() {
             <span class="beh-id-badge">${item.id}</span>
             <strong style="margin-left:6px;">${item.description.short_name}</strong>
           </div>
-          <span>Supporto: <strong>${item.global_stats.S} PE</strong> | TC: <strong>${formatTC(item.global_stats.TC)}</strong></span>
+          <span>S: <strong>${item.global_stats.S} PE</strong> | TC: <strong>${formatTC(item.global_stats.TC)}</strong></span>
         </div>
         <div class="compare-cy-box" id="cmp-cy-${idx}"></div>
         <div class="compare-item-meta">
-          <div><strong>Attività Esclusive (in giallo):</strong> ${item.comparison_highlights.exclusive_activities.join(", ") || "Nessuna"}</div>
-          <div><strong>Impatto su TC:</strong> <span class="${item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"}">${formatTC(item.global_stats.improvement)}</span></div>
+          <div><strong>Attività Esclusive (header ambra):</strong> ${item.comparison_highlights.exclusive_activities.join(", ") || "Nessuna"}</div>
+          <div><strong>Impatto (<span class="kpi-overline">TC</span> &minus; TC):</strong> <span class="${
+            item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"
+          }">${formatTC(item.global_stats.improvement)}</span></div>
         </div>
       </div>`
     )
     .join("");
 
-  data.items.forEach((item, idx) => {
-    const box = document.getElementById(`cmp-cy-${idx}`);
-    const cy = renderExplicitDagCytoscape(
-      box,
-      item.dag,
-      item.comparison_highlights.shared_activities,
-      item.comparison_highlights.exclusive_activities
-    );
-    state.compareCyList.push(cy);
-  });
+  setTimeout(() => {
+    data.items.forEach((item, idx) => {
+      const box = document.getElementById(`cmp-cy-${idx}`);
+      if (!box) return;
+      const cy = renderExplicitDagCytoscape(
+        box,
+        item.dag,
+        item.comparison_highlights.shared_activities,
+        item.comparison_highlights.exclusive_activities
+      );
+      cy.resize();
+      cy.fit(undefined, 22);
+      state.compareCyList.push(cy);
+    });
+  }, 40);
+}
 
-  panel.scrollIntoView({ behavior: "smooth" });
+function closeCompareModal() {
+  document.getElementById("compare-popup-modal")?.classList.add("hidden");
+  state.compareCyList.forEach((cy) => cy.destroy());
+  state.compareCyList = [];
 }
 
 // ============================================================================
-// PAGE 3: PURELY VISUAL BEHAVIOR ANALYSIS (Focal Ego-Network + 4-Quadrant Bubble Map)
+// PAGE 3: VISUAL BEHAVIOR ANALYSIS (Focal Ego-Network Top/Flop + Uniform Bubbles)
 // ============================================================================
 async function loadVisualBehaviorAnalysis() {
   const url = `/api/behavior-visual-analysis?cfg_idx=${state.cfgIdx}&min_jaccard=${state.minJaccard}&threshold_pct=${state.behThresholdPct}`;
@@ -1004,24 +1339,17 @@ async function loadVisualBehaviorAnalysis() {
   if (data.status !== "ok") return;
 
   state.visualData = data;
+  state.visualDataThreshold = state.behThresholdPct;
 
-  // Choose initial focal behavior if not set or out of range
   const behs = data.behaviors || [];
-  if (
-    state.focalBehaviorIdx === null ||
-    !behs.some((b) => b.behavior_idx === state.focalBehaviorIdx)
-  ) {
-    state.focalBehaviorIdx =
-      data.default_focal_idx !== undefined ? data.default_focal_idx : 0;
+  if (state.focalBehaviorIdx === null || !behs.some((b) => b.behavior_idx === state.focalBehaviorIdx)) {
+    state.focalBehaviorIdx = data.default_focal_idx !== undefined ? data.default_focal_idx : 0;
   }
 
-  // Populate Focal Behavior dropdown selector (sorted with bottlenecks first)
   const selFocal = document.getElementById("select-focal-beh");
   if (selFocal) {
     const zOrder = { high: 0, low: 1, mid: 2 };
-    const sortedBehs = [...behs].sort(
-      (a, b) => (zOrder[a.zone] ?? 9) - (zOrder[b.zone] ?? 9) || b.S - a.S
-    );
+    const sortedBehs = [...behs].sort((a, b) => (zOrder[a.zone] ?? 9) - (zOrder[b.zone] ?? 9) || b.S - a.S);
     selFocal.innerHTML = sortedBehs
       .map((b) => {
         const icon = b.zone === "high" ? "🔴" : b.zone === "low" ? "🟢" : "🟡";
@@ -1046,35 +1374,49 @@ function setFocalBehavior(bIdx) {
   }
 }
 
+function updateNetCompareUi() {
+  const btnMode = document.getElementById("btn-net-compare-mode");
+  const cntEl = document.getElementById("net-compare-count");
+  const banner = document.getElementById("net-compare-banner");
+  const namesEl = document.getElementById("net-compare-names");
+  const btnLaunch = document.getElementById("btn-net-launch-compare");
+
+  const cnt = state.netCompareSelected.length;
+  if (cntEl) cntEl.textContent = cnt;
+  if (btnMode) btnMode.classList.toggle("btn-accent", state.netCompareMode);
+  if (banner) banner.classList.toggle("hidden", !state.netCompareMode);
+
+  if (namesEl) {
+    if (cnt === 0) {
+      namesEl.textContent = "nessuno selezionato";
+    } else {
+      namesEl.textContent = state.netCompareSelected.map((idx) => `B${idx + 1}`).join(" vs ");
+    }
+  }
+  if (btnLaunch) btnLaunch.disabled = cnt !== 2;
+}
+
 function renderBehaviorNetworkGraph(data) {
   const container = document.getElementById("beh-network-cy");
   if (!container) return;
   if (state.netCy) state.netCy.destroy();
 
   const behs = data.behaviors || [];
-  const centerBeh =
-    behs.find((b) => b.behavior_idx === state.focalBehaviorIdx) || behs[0];
+  const centerBeh = behs.find((b) => b.behavior_idx === state.focalBehaviorIdx) || behs[0];
   if (!centerBeh) return;
 
-  const allNeighbors =
-    (data.focal_neighbors && data.focal_neighbors[String(centerBeh.behavior_idx)]) || [];
-  const topNeighbors = allNeighbors.slice(0, state.focalTopN || 5);
+  const sourceMap = state.focalMode === "flop" ? data.focal_flop_neighbors : data.focal_neighbors;
+  const rawNeighbors = (sourceMap && sourceMap[String(centerBeh.behavior_idx)]) || [];
+  const allowedZones = new Set(state.visZonesFilter);
+  const filteredNeighbors = rawNeighbors.filter((nb) => allowedZones.has(nb.zone));
+  const topNeighbors = filteredNeighbors.slice(0, state.focalTopN || 5);
 
   const elements = [];
-
-  // 1. Central Focal Node placed on the LEFT column
-  const centerTag =
-    centerBeh.zone === "high"
-      ? "🔴 COLLO DI BOTTIGLIA"
-      : centerBeh.zone === "low"
-      ? "🟢 BEHAVIOR VELOCE"
-      : "🟡 BEHAVIOR STANDARD";
-
   const nCount = topNeighbors.length;
-  const rowStepY = 105; // Plenty of vertical space between stacked neighbor boxes
+  const rowStepY = 100;
   const totalSpanY = Math.max(0, (nCount - 1) * rowStepY);
   const centerX = 140;
-  const neighborX = 650; // 510px horizontal center-to-center distance -> ~280px open corridor for edge labels!
+  const neighborX = 650;
   const midY = 260;
 
   elements.push({
@@ -1082,6 +1424,7 @@ function renderBehaviorNetworkGraph(data) {
       id: centerBeh.id,
       behavior_idx: centerBeh.behavior_idx,
       is_center: true,
+      is_compare_picked: state.netCompareSelected.includes(centerBeh.behavior_idx),
       zone: centerBeh.zone,
       short_flow: centerBeh.short_flow,
       S: centerBeh.S,
@@ -1091,16 +1434,15 @@ function renderBehaviorNetworkGraph(data) {
     position: { x: centerX, y: midY },
   });
 
-  // 2. Top Connected Neighbor Nodes stacked cleanly in the RIGHT column
   const startY = midY - totalSpanY / 2;
   topNeighbors.forEach((nb, idx) => {
     const ny = startY + idx * rowStepY;
-
     elements.push({
       data: {
         id: nb.neighbor_id,
         behavior_idx: nb.neighbor_idx,
         is_center: false,
+        is_compare_picked: state.netCompareSelected.includes(nb.neighbor_idx),
         zone: nb.zone,
         short_flow: nb.short_flow,
         S: nb.S,
@@ -1108,20 +1450,23 @@ function renderBehaviorNetworkGraph(data) {
         co_pe: nb.co_pe,
         confidence_pct: nb.confidence_pct,
         combined_tc: nb.combined_tc,
+        no_co_occurrence: Boolean(nb.no_co_occurrence),
         label: `${nb.neighbor_id}\n${nb.short_flow}`,
       },
       position: { x: neighborX, y: ny },
     });
 
-    const edgeW = Math.min(7, Math.max(2.2, 1.8 + (nb.confidence_pct / 100) * 4.5));
+    const isZero = Boolean(nb.no_co_occurrence);
+    const edgeW = isZero ? 2.2 : Math.min(7, Math.max(2.2, 1.8 + (nb.confidence_pct / 100) * 4.5));
     elements.push({
       data: {
         id: `fe_${idx}`,
         source: centerBeh.id,
         target: nb.neighbor_id,
         weight: edgeW,
-        is_worse: nb.combined_tc > centerBeh.TC * 1.03,
-        label: `${nb.confidence_pct}% insieme`,
+        is_zero: isZero,
+        is_worse: !isZero && nb.combined_tc !== null && nb.combined_tc > centerBeh.TC * 1.03,
+        label: isZero ? "0% insieme (mai)" : `${nb.confidence_pct}% insieme`,
       },
     });
   });
@@ -1134,7 +1479,6 @@ function renderBehaviorNetworkGraph(data) {
     minZoom: 0.4,
     maxZoom: 2.0,
     style: [
-      // Central Focal Behavior Node
       {
         selector: "node[?is_center]",
         style: {
@@ -1155,8 +1499,9 @@ function renderBehaviorNetworkGraph(data) {
             if (z === "high") return "#fecaca";
             return "#fef08a";
           },
-          "border-width": 3.5,
+          "border-width": (ele) => (ele.data("is_compare_picked") ? 5 : 3.5),
           "border-color": (ele) => {
+            if (ele.data("is_compare_picked")) return "#7c3aed";
             const z = ele.data("zone");
             if (z === "low") return "#15803d";
             if (z === "high") return "#b91c1c";
@@ -1164,7 +1509,6 @@ function renderBehaviorNetworkGraph(data) {
           },
         },
       },
-      // Surrounding Connected Neighbor Nodes
       {
         selector: "node[!is_center]",
         style: {
@@ -1185,8 +1529,9 @@ function renderBehaviorNetworkGraph(data) {
             if (z === "high") return "#fee2e2";
             return "#fef9c3";
           },
-          "border-width": 2.5,
+          "border-width": (ele) => (ele.data("is_compare_picked") ? 4.5 : 2.5),
           "border-color": (ele) => {
+            if (ele.data("is_compare_picked")) return "#7c3aed";
             const z = ele.data("zone");
             if (z === "low") return "#16a34a";
             if (z === "high") return "#dc2626";
@@ -1201,8 +1546,10 @@ function renderBehaviorNetworkGraph(data) {
           "target-arrow-shape": "triangle",
           "arrow-scale": 1.1,
           width: "data(weight)",
-          "line-color": (ele) => (ele.data("is_worse") ? "#dc2626" : "#2563eb"),
-          "target-arrow-color": (ele) => (ele.data("is_worse") ? "#dc2626" : "#2563eb"),
+          "line-style": (ele) => (ele.data("is_zero") ? "dashed" : "solid"),
+          "line-color": (ele) => (ele.data("is_zero") ? "#64748b" : ele.data("is_worse") ? "#dc2626" : "#2563eb"),
+          "target-arrow-color": (ele) =>
+            ele.data("is_zero") ? "#64748b" : ele.data("is_worse") ? "#dc2626" : "#2563eb",
           label: "data(label)",
           "font-size": "10.5px",
           "font-weight": "bold",
@@ -1217,10 +1564,7 @@ function renderBehaviorNetworkGraph(data) {
         },
       },
     ],
-    layout: {
-      name: "preset",
-      padding: 28,
-    },
+    layout: { name: "preset", padding: 28 },
   });
 
   cy.fit(undefined, 28);
@@ -1231,17 +1575,25 @@ function renderBehaviorNetworkGraph(data) {
   cy.on("mouseover", "node", (evt) => {
     const d = evt.target.data();
     if (!tooltip) return;
-    if (d.is_center) {
+    if (state.netCompareMode) {
+      tooltip.innerHTML = `
+        <div style="font-weight:800;font-size:13px;">⚖️ ${d.id} — ${d.short_flow}</div>
+        <div style="margin-top:3px;">👉 Clicca per selezionare/deselezionare per il confronto (max 2)</div>
+      `;
+    } else if (d.is_center) {
       tooltip.innerHTML = `
         <div style="font-weight:800;font-size:13px;">🎯 Behavior Centrale: ${d.id}</div>
         <div style="color:#cbd5e1;">${d.short_flow}</div>
-        <div style="margin-top:3px;">👉 <strong>Clicca su questo blocco centrale</strong> per aprire il Pop-up con il Grafo delle sue Attività</div>
+        <div style="margin-top:3px;">👉 <strong>Clicca</strong> per aprire il Pop-up con il Grafo UML</div>
       `;
     } else {
+      const desc = d.no_co_occurrence
+        ? `Non si verifica mai insieme a ${centerBeh.id} (<strong>0%</strong> · 0 PE)`
+        : `Insieme a ${centerBeh.id} nel <strong>${d.confidence_pct}%</strong> dei casi (${d.co_pe} PE)`;
       tooltip.innerHTML = `
         <div style="font-weight:800;font-size:13px;">🔗 Behavior Collegato: ${d.id}</div>
-        <div style="color:#cbd5e1;">Si verifica insieme a ${centerBeh.id} nel <strong>${d.confidence_pct}%</strong> dei casi (${d.co_pe} PE)</div>
-        <div style="margin-top:3px;">👉 <strong>Clicca su questo nodo</strong> per metterlo al centro del Grafo Focale!</div>
+        <div style="color:#cbd5e1;">${desc}</div>
+        <div style="margin-top:3px;">👉 <strong>Clicca</strong> per portarlo al centro del Grafo Focale</div>
       `;
     }
     tooltip.classList.remove("hidden");
@@ -1253,12 +1605,26 @@ function renderBehaviorNetworkGraph(data) {
 
   cy.on("tap", "node", (evt) => {
     const d = evt.target.data();
+    const bIdx = Number(d.behavior_idx);
+    if (state.netCompareMode) {
+      const pos = state.netCompareSelected.indexOf(bIdx);
+      if (pos >= 0) {
+        state.netCompareSelected.splice(pos, 1);
+      } else {
+        if (state.netCompareSelected.length >= 2) {
+          state.netCompareSelected.shift();
+        }
+        state.netCompareSelected.push(bIdx);
+      }
+      updateNetCompareUi();
+      renderBehaviorNetworkGraph(data);
+      return;
+    }
+
     if (d.is_center) {
-      // Clicking the central focal behavior opens its activity graph popup!
-      openBehaviorPopup(Number(d.behavior_idx), true);
+      openBehaviorPopup(bIdx, true);
     } else {
-      // Clicking any neighbor shifts the focus of the star onto that neighbor!
-      setFocalBehavior(Number(d.behavior_idx));
+      setFocalBehavior(bIdx);
     }
   });
 
@@ -1273,20 +1639,20 @@ function renderQuadrantBubbleChart(data) {
 
   const allowedZones = new Set(state.visZonesFilter);
   const allBubbles = data.bubbles || [];
+  // Uniform bubble diameter for all points so even low-support behaviors are crisp and legible
   const bubbles = allBubbles
     .filter((b) => allowedZones.has(b.zone))
-    .map((b) => ({ ...b, r: Math.max(6, Math.round(b.r * 0.78)) })); // Slightly tighter radii to reduce overlap
+    .map((b) => ({ ...b, r: 9 }));
 
   const meanTC = data.mean_tc || 0;
   const meanS = data.mean_support || 0;
 
-  // Compute tight X-axis bounds from actual Behavior TCs so bubbles spread across the full width!
   const allX = allBubbles.map((b) => b.x);
   const minX = allX.length ? Math.min(...allX) : 0;
   const maxX = allX.length ? Math.max(...allX) : 100;
   const spanX = Math.max(1, maxX - minX);
-  const axisMinX = Math.max(0, minX - spanX * 0.10);
-  const axisMaxX = maxX + spanX * 0.10;
+  const axisMinX = Math.max(0, minX - spanX * 0.1);
+  const axisMaxX = maxX + spanX * 0.1;
 
   const quadrantBgPlugin = {
     id: "quadrantBackgrounds",
@@ -1299,23 +1665,18 @@ function renderQuadrantBubbleChart(data) {
 
       c.save();
 
-      // Top-Left (High Support, Low TC -> Fast Core Pillars: soft green)
       c.fillStyle = "rgba(34, 197, 94, 0.08)";
       c.fillRect(chartArea.left, chartArea.top, xMid - chartArea.left, yMid - chartArea.top);
 
-      // Top-Right (High Support, High TC -> Critical Systemic Bottlenecks: soft red)
       c.fillStyle = "rgba(239, 68, 68, 0.10)";
       c.fillRect(xMid, chartArea.top, chartArea.right - xMid, yMid - chartArea.top);
 
-      // Bottom-Left (Low Support, Low TC -> Fast Niche: soft blue/green)
       c.fillStyle = "rgba(59, 130, 246, 0.05)";
       c.fillRect(chartArea.left, yMid, xMid - chartArea.left, chartArea.bottom - yMid);
 
-      // Bottom-Right (Low Support, High TC -> Rare Anomalies: soft amber)
       c.fillStyle = "rgba(234, 179, 8, 0.09)";
       c.fillRect(xMid, yMid, chartArea.right - xMid, chartArea.bottom - yMid);
 
-      // Dashed Crosshair Lines (Mean TC vertical, Mean Support horizontal)
       c.setLineDash([6, 4]);
       c.lineWidth = 1.6;
       c.strokeStyle = "#475569";
@@ -1327,7 +1688,6 @@ function renderQuadrantBubbleChart(data) {
       c.lineTo(chartArea.right, yMid);
       c.stroke();
 
-      // Quadrant Corner Watermark Labels
       c.font = "bold 11.5px Inter, sans-serif";
       c.fillStyle = "#15803d";
       c.textAlign = "left";
@@ -1348,11 +1708,10 @@ function renderQuadrantBubbleChart(data) {
       c.restore();
     },
     afterDatasetsDraw(chart) {
-      // Anti-collision label placement: sort points by radius descending and only draw labels that don't collide!
       const { ctx: c } = chart;
       const meta = chart.getDatasetMeta(0);
       c.save();
-      c.font = "bold 10.5px Inter, sans-serif";
+      c.font = "bold 10px Inter, sans-serif";
       c.fillStyle = "#0f172a";
       c.textAlign = "center";
       c.textBaseline = "middle";
@@ -1361,12 +1720,11 @@ function renderQuadrantBubbleChart(data) {
       const candidates = meta.data
         .map((pt, idx) => ({ pt, b: bubbles[idx] }))
         .filter((item) => item.b && item.pt)
-        .sort((a, b) => b.b.r - a.b.r);
+        .sort((a, b) => b.b.y - a.b.y);
 
       candidates.forEach(({ pt, b }) => {
-        if (b.r < 9 && b.zone === "mid") return;
-        const boxW = 26;
-        const boxH = 14;
+        const boxW = 24;
+        const boxH = 13;
         const x1 = pt.x - boxW / 2;
         const y1 = pt.y - boxH / 2;
         const x2 = pt.x + boxW / 2;
@@ -1377,7 +1735,7 @@ function renderQuadrantBubbleChart(data) {
         );
         if (!collides) {
           c.fillText(b.id, pt.x, pt.y);
-          placedBoxes.push({ x1: x1 - 4, y1: y1 - 4, x2: x2 + 4, y2: y2 + 4 });
+          placedBoxes.push({ x1: x1 - 3, y1: y1 - 3, x2: x2 + 3, y2: y2 + 3 });
         }
       });
       c.restore();
@@ -1385,16 +1743,19 @@ function renderQuadrantBubbleChart(data) {
   };
 
   const bgColors = bubbles.map((b) => {
-    if (b.zone === "low") return "rgba(34, 197, 94, 0.80)";
+    if (b.zone === "low") return "rgba(34, 197, 94, 0.82)";
     if (b.zone === "high") return "rgba(239, 68, 68, 0.85)";
-    return "rgba(250, 204, 21, 0.72)";
+    return "rgba(250, 204, 21, 0.78)";
   });
 
   const borderColors = bubbles.map((b) => {
+    if (b.behavior_idx === state.focalBehaviorIdx) return "#1d4ed8";
     if (b.zone === "low") return "#15803d";
     if (b.zone === "high") return "#b91c1c";
     return "#a16207";
   });
+
+  const borderWidths = bubbles.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.5 : 2));
 
   state.quadrantChart = new Chart(ctx, {
     type: "bubble",
@@ -1405,8 +1766,8 @@ function renderQuadrantBubbleChart(data) {
           data: bubbles,
           backgroundColor: bgColors,
           borderColor: borderColors,
-          borderWidth: 2,
-          hoverRadius: 5,
+          borderWidth: borderWidths,
+          hoverRadius: 3,
         },
       ],
     },
@@ -1435,6 +1796,10 @@ function renderQuadrantBubbleChart(data) {
             },
             label: (item) => {
               const b = item.raw;
+              return `S: ${b.y} PE (${b.support_pct}%) | TC: ${formatTC(b.x)}`;
+            },
+            afterLabel: (item) => {
+              const b = item.raw;
               const qName =
                 b.quadrant === "critical_bottleneck"
                   ? "🚨 Collo di Bottiglia Critico"
@@ -1443,7 +1808,7 @@ function renderQuadrantBubbleChart(data) {
                   : b.quadrant === "rare_anomaly"
                   ? "⚠️ Anomalia Rara Lenta"
                   : "💡 Rapido di Nicchia";
-              return `${qName} (Clicca sulla bolla per aprire il Grafo)`;
+              return `${qName} (Click: focus | 2° click: pop-up UML)`;
             },
           },
         },
@@ -1457,85 +1822,20 @@ function renderQuadrantBubbleChart(data) {
             text: "Tempo di Completamento Medio (TC) ➔ Più a destra = Più lento",
             font: { size: 11.5, weight: "bold" },
           },
-          ticks: {
-            maxTicksLimit: 7,
-            callback: (v) => formatTC(v),
-          },
+          ticks: { maxTicksLimit: 7, callback: (v) => formatTC(v) },
           grid: { display: false },
         },
         y: {
           title: {
             display: true,
-            text: "Frequenza / Supporto (S) ➔ Più in alto = Più frequente",
+            text: "Supporto (S) ➔ Più in alto = Più frequente",
             font: { size: 11.5, weight: "bold" },
           },
-          ticks: { display: false },
+          ticks: { precision: 0 },
           grid: { display: false },
         },
       },
     },
-  });
-}
-
-// ============================================================================
-// PAGE 4: MULTI-LEVEL ABSTRACTION EXPLORER (GAMMA)
-// ============================================================================
-function renderAbstractionsTab() {
-  if (!state.meta) return;
-  const hBar = document.getElementById("abstraction-hierarchies-bar");
-  const types = state.meta.types || [];
-  const levelNames = state.meta.level_names || {};
-  const currentCfgObj = state.meta.configurations[state.cfgIdx] || { cfg: [] };
-
-  hBar.innerHTML = types
-    .map((t, tIdx) => {
-      const levels = levelNames[t] || [];
-      const activeLv = currentCfgObj.cfg[tIdx];
-      const pills = levels
-        .map(
-          (lvName, lvIdx) =>
-            `<span class="band-val ${lvIdx === activeLv ? "low" : ""}" style="${
-              lvIdx === activeLv ? "border:1.5px solid #16a34a;" : "background:#f1f5f9;color:#475569;"
-            }">Lv.${lvIdx}: ${lvName}</span>`
-        )
-        .join(" ➔ ");
-      return `
-        <div class="hier-card">
-          <div style="font-weight:800;font-size:13px;margin-bottom:6px;">📦 Oggetto: <span style="color:var(--primary);">${t}</span></div>
-          <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11.5px;">${pills}</div>
-        </div>
-      `;
-    })
-    .join("");
-
-  const tbody = document.getElementById("abstractions-tbody");
-  tbody.innerHTML = state.meta.configurations
-    .map((c) => {
-      const isCurrent = c.cfg_idx === state.cfgIdx;
-      return `<tr class="${isCurrent ? "selected-row" : ""}" data-cidx="${c.cfg_idx}" style="cursor:pointer;">
-        <td><strong>#${c.cfg_idx}</strong></td>
-        <td><code>(${c.cfg.join(", ")})</code></td>
-        <td><strong>${c.label}</strong></td>
-        <td style="text-align:center;"><span class="band-val ${c.n_behaviors > 0 ? "low" : "mid"}">${c.n_behaviors} Behaviors</span></td>
-        <td style="text-align:center;">${c.K}</td>
-        <td style="text-align:center;">${(c.compression * 100).toFixed(1)}%</td>
-        <td style="text-align:center;">
-          <button class="btn btn-xs ${isCurrent ? "btn-primary" : ""}">${isCurrent ? "✓ Attiva" : "Seleziona"}</button>
-        </td>
-      </tr>`;
-    })
-    .join("");
-
-  tbody.querySelectorAll("tr").forEach((tr) => {
-    tr.addEventListener("click", () => {
-      state.cfgIdx = Number(tr.dataset.cidx);
-      document.getElementById("select-cfg").value = state.cfgIdx;
-      state.selectedBehaviorIdx = 0;
-      state.checkedBehaviorIndices.clear();
-      updateCompareBtn();
-      switchTab("tab-page1", false);
-      refreshAll(true);
-    });
   });
 }
 
@@ -1547,12 +1847,22 @@ function switchTab(tabId, recordHistory = true) {
   document.querySelectorAll(".main-tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tabId);
   });
-  ["tab-page1", "tab-behaviors", "tab-visual", "tab-abstractions"].forEach((id) => {
+  ["tab-page1", "tab-behaviors", "tab-visual"].forEach((id) => {
     document.getElementById(id)?.classList.toggle("hidden", id !== tabId);
   });
 
   if (tabId === "tab-visual") {
-    loadVisualBehaviorAnalysis();
+    if (!state.visualData || state.visualDataThreshold !== state.behThresholdPct) {
+      loadVisualBehaviorAnalysis();
+    } else {
+      setTimeout(() => {
+        if (state.netCy) {
+          state.netCy.resize();
+          state.netCy.fit(undefined, 28);
+        }
+        if (state.quadrantChart) state.quadrantChart.resize();
+      }, 50);
+    }
   } else if (tabId === "tab-page1") {
     setTimeout(() => {
       if (state.behDistChart) state.behDistChart.resize();
@@ -1569,24 +1879,38 @@ function bindEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab, true));
   });
 
-  document.getElementById("select-cfg").addEventListener("change", (e) => {
-    state.cfgIdx = Number(e.target.value);
-    state.selectedBehaviorIdx = 0;
-    state.checkedBehaviorIndices.clear();
-    updateCompareBtn();
-    state.peOffset = 0;
-    refreshAll(true);
-  });
-
   document.getElementById("select-unit-fmt").addEventListener("change", (e) => {
     state.unitFmt = e.target.value;
     refreshAll(false);
   });
 
-  // Behavior distribution threshold & zone cards
-  document.getElementById("btn-apply-beh-threshold").addEventListener("click", () => {
-    state.behThresholdPct = Number(document.getElementById("input-beh-threshold").value) || 20.0;
-    loadBehaviorDistributionAndList();
+  // Abstraction Tree Modal triggers
+  document.getElementById("btn-open-abstraction-modal")?.addEventListener("click", openAbstractionModal);
+  document.getElementById("btn-close-abstraction-modal")?.addEventListener("click", closeAbstractionModal);
+  document.getElementById("abstraction-modal")?.addEventListener("click", (e) => {
+    if (e.target.id === "abstraction-modal") closeAbstractionModal();
+  });
+
+  // Page 1 collapsible right filter panel
+  document.getElementById("btn-toggle-page1-filter")?.addEventListener("click", () => {
+    setPage1FilterCollapsed(!state.page1FilterCollapsed);
+  });
+  document.getElementById("btn-collapse-page1-filter")?.addEventListener("click", () => {
+    setPage1FilterCollapsed(true);
+  });
+
+  // Behavior distribution threshold slider (1% .. 99%, step 1%)
+  let threshTimer = null;
+  const threshSlider = document.getElementById("input-beh-threshold");
+  const threshVal = document.getElementById("beh-threshold-val");
+  threshSlider?.addEventListener("input", (e) => {
+    const val = Math.max(1, Math.min(99, Number(e.target.value) || 20));
+    if (threshVal) threshVal.textContent = `${val}%`;
+    state.behThresholdPct = val;
+    clearTimeout(threshTimer);
+    threshTimer = setTimeout(() => {
+      loadBehaviorDistributionAndList();
+    }, 70);
   });
 
   ["low", "mid", "high"].forEach((zk) => {
@@ -1603,58 +1927,59 @@ function bindEvents() {
     pushAppHistory();
   });
 
-  // Button on Page 1 to jump to Behaviors List (with browser Back button support!)
   document.getElementById("btn-goto-behaviors-list")?.addEventListener("click", () => {
     switchTab("tab-behaviors", true);
   });
 
-  // Behaviors table filters & sorting
+  // Page 2: search + table header sorting
   document.getElementById("beh-search").addEventListener("input", (e) => {
     state.behSearch = e.target.value;
     renderBehaviorsTable();
   });
 
-  document.getElementById("beh-sort-by").addEventListener("change", (e) => {
-    state.behSortBy = e.target.value;
-    renderBehaviorsTable();
+  document.querySelectorAll("#behaviors-table th.sortable-th").forEach((th) => {
+    th.addEventListener("click", (e) => {
+      if (e.target.closest(".info-tip-wrap")) return;
+      const col = th.dataset.sort;
+      if (state.behSortBy === col) {
+        state.behSortDir = state.behSortDir === "desc" ? "asc" : "desc";
+      } else {
+        state.behSortBy = col;
+        state.behSortDir = col === "id" ? "asc" : "desc";
+      }
+      renderBehaviorsTable();
+    });
   });
 
-  document.getElementById("beh-sort-dir").addEventListener("click", (e) => {
-    state.behSortDir = state.behSortDir === "desc" ? "asc" : "desc";
-    e.currentTarget.textContent = state.behSortDir === "desc" ? "▼ Desc" : "▲ Asc";
-    renderBehaviorsTable();
-  });
-
-  // Pop-up modal controls
+  // Single Behavior pop-up modal controls
   document.getElementById("btn-fit-dag").addEventListener("click", () => {
     if (state.inspCy) state.inspCy.fit(undefined, 24);
   });
-
-  document.getElementById("btn-close-beh-popup").addEventListener("click", () => {
-    closeBehaviorPopup(true);
+  document.getElementById("btn-close-beh-popup").addEventListener("click", () => closeBehaviorPopup(true));
+  document.getElementById("behavior-popup-modal").addEventListener("click", (e) => {
+    if (e.target.id === "behavior-popup-modal") closeBehaviorPopup(true);
   });
 
-  document.getElementById("behavior-popup-modal").addEventListener("click", (e) => {
-    if (e.target.id === "behavior-popup-modal") {
-      closeBehaviorPopup(true);
-    }
+  // Comparison modal controls
+  document.getElementById("btn-open-compare").addEventListener("click", () => runBehaviorComparison());
+  document.getElementById("btn-close-compare-modal")?.addEventListener("click", closeCompareModal);
+  document.getElementById("compare-popup-modal")?.addEventListener("click", (e) => {
+    if (e.target.id === "compare-popup-modal") closeCompareModal();
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && state.popupBehaviorIdx !== null) {
-      closeBehaviorPopup(true);
+    if (e.key === "Escape") {
+      if (!document.getElementById("compare-popup-modal")?.classList.contains("hidden")) {
+        closeCompareModal();
+      } else if (!document.getElementById("abstraction-modal")?.classList.contains("hidden")) {
+        closeAbstractionModal();
+      } else if (state.popupBehaviorIdx !== null) {
+        closeBehaviorPopup(true);
+      }
     }
   });
 
-  document.getElementById("btn-open-compare").addEventListener("click", () => {
-    runBehaviorComparison();
-  });
-
-  document.getElementById("btn-clear-compare").addEventListener("click", () => {
-    document.getElementById("compare-inline-panel").classList.add("hidden");
-  });
-
-  // Situation Table controls
+  // Situation Table search & pagination
   let peTimer = null;
   document.getElementById("pe-search").addEventListener("input", (e) => {
     clearTimeout(peTimer);
@@ -1663,19 +1988,6 @@ function bindEvents() {
       state.peOffset = 0;
       loadSituationTable();
     }, 200);
-  });
-
-  document.getElementById("pe-sort-by").addEventListener("change", (e) => {
-    state.peSortBy = e.target.value;
-    state.peOffset = 0;
-    loadSituationTable();
-  });
-
-  document.getElementById("pe-sort-dir").addEventListener("click", (e) => {
-    state.peSortDir = state.peSortDir === "asc" ? "desc" : "asc";
-    e.currentTarget.textContent = state.peSortDir === "asc" ? "▲ Asc" : "▼ Desc";
-    state.peOffset = 0;
-    loadSituationTable();
   });
 
   document.getElementById("pe-prev-page").addEventListener("click", () => {
@@ -1688,15 +2000,51 @@ function bindEvents() {
     loadSituationTable();
   });
 
-  // Focal Behavior Ego-Network controls & Zone Filters
+  // Page 3: Ego-Network controls (slider 2..10, Top/Flop, Compare mode, Zone filters)
   document.getElementById("select-focal-beh")?.addEventListener("change", (e) => {
     setFocalBehavior(Number(e.target.value));
   });
 
-  document.getElementById("select-focal-topn")?.addEventListener("change", (e) => {
-    state.focalTopN = Number(e.target.value) || 5;
-    if (state.visualData) {
-      renderBehaviorNetworkGraph(state.visualData);
+  const focalSlider = document.getElementById("input-focal-topn");
+  const focalVal = document.getElementById("focal-topn-val");
+  focalSlider?.addEventListener("input", (e) => {
+    const n = Math.max(2, Math.min(10, Number(e.target.value) || 5));
+    state.focalTopN = n;
+    if (focalVal) focalVal.textContent = String(n);
+    if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+  });
+
+  document.querySelectorAll("#focal-mode-toggle .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.mode;
+      if (mode === state.focalMode) return;
+      state.focalMode = mode;
+      document.querySelectorAll("#focal-mode-toggle .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mode === mode);
+      });
+      if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+    });
+  });
+
+  document.getElementById("btn-net-compare-mode")?.addEventListener("click", () => {
+    state.netCompareMode = !state.netCompareMode;
+    if (!state.netCompareMode) {
+      state.netCompareSelected = [];
+    }
+    updateNetCompareUi();
+    if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+  });
+
+  document.getElementById("btn-net-cancel-compare")?.addEventListener("click", () => {
+    state.netCompareMode = false;
+    state.netCompareSelected = [];
+    updateNetCompareUi();
+    if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+  });
+
+  document.getElementById("btn-net-launch-compare")?.addEventListener("click", () => {
+    if (state.netCompareSelected.length === 2) {
+      runBehaviorComparison(state.netCompareSelected);
     }
   });
 
@@ -1742,6 +2090,9 @@ function bindEvents() {
     const out = await res.json();
     if (out.status === "ok") {
       msg.textContent = "✅ Caricato!";
+      state.checkedBehaviorIndices.clear();
+      state.netCompareSelected = [];
+      state.focalBehaviorIdx = null;
       await loadMetadata();
       await refreshAll(true);
       setTimeout(() => modal.classList.add("hidden"), 500);
@@ -1758,6 +2109,9 @@ function bindEvents() {
     const res = await fetch("/api/upload-bundle", { method: "POST", body: fd });
     const out = await res.json();
     if (out.status === "ok") {
+      state.checkedBehaviorIndices.clear();
+      state.netCompareSelected = [];
+      state.focalBehaviorIdx = null;
       await loadMetadata();
       await refreshAll(true);
       modal.classList.add("hidden");

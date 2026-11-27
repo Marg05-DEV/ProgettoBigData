@@ -108,6 +108,7 @@ def api_meta():
         "leading_type": store.leading_type,
         "types": store.types,
         "level_names": store.level_names,
+        "object_colors": store.object_colors,
         "n_executions": store.n_executions,
         "n_events": int(getattr(store.bundle, "n_events", 0)),
         "n_objects": int(getattr(store.bundle, "n_objects", 0)),

@@ -853,17 +853,19 @@ def compute_behavior_centric_distribution(
 
     beh_tcs = sorted(b["TC"] for b in behavior_points)
     b_mean, b_std = _mean_std(beh_tcs)
-    clamped_pct = max(2.0, min(80.0, float(threshold_pct)))
-    tail_q = (clamped_pct / 100.0) / 2.0
-    low_cut = _quantile(beh_tcs, tail_q)
-    high_cut = _quantile(beh_tcs, 1.0 - tail_q)
+    clamped_pct = max(1.0, min(99.0, float(threshold_pct)))
+    v_min, v_max = beh_tcs[0], beh_tcs[-1]
+    span = (v_max - v_min) if v_max > v_min else 0.0
+    tail_frac = (clamped_pct / 100.0) / 2.0
+    low_cut = v_min + tail_frac * span
+    high_cut = v_max - tail_frac * span
 
     z_Groups: Dict[str, List[Dict[str, Any]]] = {"low": [], "mid": [], "high": []}
     for b in behavior_points:
-        if b["TC"] < low_cut:
+        if span > 0 and b["TC"] < low_cut:
             b["zone"] = "low"
             z_Groups["low"].append(b)
-        elif b["TC"] > high_cut:
+        elif span > 0 and b["TC"] > high_cut:
             b["zone"] = "high"
             z_Groups["high"].append(b)
         else:
@@ -872,9 +874,8 @@ def compute_behavior_centric_distribution(
 
     # Build histogram bins of Behaviors across their Mean TC (weighted by count & total support)
     n_bins = min(24, max(10, n_behaviors // 3))
-    v_min, v_max = beh_tcs[0], beh_tcs[-1]
-    span = (v_max - v_min) if v_max > v_min else 1.0
-    bin_width = span / n_bins
+    hist_span = span if span > 0 else 1.0
+    bin_width = hist_span / n_bins
     bins = []
     for bi in range(n_bins):
         b_start = v_min + bi * bin_width
@@ -885,7 +886,7 @@ def compute_behavior_centric_distribution(
             gauss_y = (n_behaviors * bin_width) * (1.0 / (b_std * math.sqrt(2.0 * math.pi))) * math.exp(-0.5 * z * z)
         else:
             gauss_y = 0.0
-        z_tag = "low" if b_center < low_cut else ("high" if b_center > high_cut else "mid")
+        z_tag = "low" if (span > 0 and b_center < low_cut) else ("high" if (span > 0 and b_center > high_cut) else "mid")
         bins.append({
             "bin_idx": bi,
             "start": round(b_start, 2),
@@ -976,13 +977,13 @@ def compute_behavior_network_and_quadrant(
     mean_support = sum(b["S"] for b in behaviors) / n_behaviors
     max_support = max((b["S"] for b in behaviors), default=1)
 
-    # 1. Build Network Nodes (sized by Support S, colored by TC Zone)
+    # 1. Build Network Nodes and Uniform-Size Quadrant Bubbles
     net_nodes = []
     bubbles = []
+    uniform_bubble_r = 9.0
     for b in behaviors:
         s_ratio = b["S"] / max(1, max_support)
         node_size = round(26 + 44 * math.sqrt(s_ratio), 1)
-        bubble_r = round(7 + 20 * math.sqrt(s_ratio), 1)
 
         # Assign Quadrant:
         # Q1 (top-right): High Support & High TC (Critical Systemic Bottlenecks)
@@ -1022,41 +1023,34 @@ def compute_behavior_network_and_quadrant(
             "short_flow": b["short_flow"],
             "x": b["TC"],
             "y": b["S"],
-            "r": bubble_r,
+            "r": uniform_bubble_r,
             "zone": b["zone"],
             "quadrant": quadrant,
             "support_pct": b["support_pct"],
             "improvement": b["improvement"],
         })
 
-    # 2. Build Co-Occurrence details for every pair of Behaviors so the frontend
-    #    can render a crystal-clear Focal Ego-Network for any selected Behavior!
+    # 2. Build Co-Occurrence details for every pair of Behaviors (both Top co-occurrences and Flop / 0% links)
     focal_neighbors: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(n_behaviors)}
+    focal_flops: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(n_behaviors)}
     tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
     beh_by_idx = {b["behavior_idx"]: b for b in behaviors}
 
     for i in range(n_behaviors):
         set_i = beh_sets[i]
-        if not set_i:
-            continue
         for j in range(i + 1, n_behaviors):
             set_j = beh_sets[j]
-            if not set_j:
-                continue
             inter_set = set_i.intersection(set_j)
             inter = len(inter_set)
-            if inter == 0:
-                continue
             union = len(set_i) + len(set_j) - inter
             jacc = inter / union if union > 0 else 0.0
-            combined_tc = (sum(tc_vals[pe_i] for pe_i in inter_set) / inter) if inter > 0 else 0.0
+            combined_tc = (sum(tc_vals[pe_i] for pe_i in inter_set) / inter) if inter > 0 else None
 
-            # Confidences: P(j | i) = inter / |set_i|, P(i | j) = inter / |set_j|
-            conf_i_to_j = round(100.0 * inter / len(set_i), 1)
-            conf_j_to_i = round(100.0 * inter / len(set_j), 1)
+            conf_i_to_j = round(100.0 * inter / len(set_i), 1) if len(set_i) > 0 else 0.0
+            conf_j_to_i = round(100.0 * inter / len(set_j), 1) if len(set_j) > 0 else 0.0
             jacc_pct = round(100.0 * jacc, 1)
 
-            focal_neighbors[i].append({
+            entry_i = {
                 "neighbor_idx": j,
                 "neighbor_id": f"B{j + 1}",
                 "short_flow": beh_by_idx[j]["short_flow"],
@@ -1067,10 +1061,11 @@ def compute_behavior_network_and_quadrant(
                 "jaccard": round(jacc, 3),
                 "jaccard_pct": jacc_pct,
                 "confidence_pct": conf_i_to_j,
-                "combined_tc": round(combined_tc, 2),
-                "synergy_delta": round(combined_tc - beh_by_idx[i]["TC"], 2),
-            })
-            focal_neighbors[j].append({
+                "combined_tc": round(combined_tc, 2) if combined_tc is not None else None,
+                "synergy_delta": round(combined_tc - beh_by_idx[i]["TC"], 2) if combined_tc is not None else None,
+                "no_co_occurrence": inter == 0,
+            }
+            entry_j = {
                 "neighbor_idx": i,
                 "neighbor_id": f"B{i + 1}",
                 "short_flow": beh_by_idx[i]["short_flow"],
@@ -1081,15 +1076,28 @@ def compute_behavior_network_and_quadrant(
                 "jaccard": round(jacc, 3),
                 "jaccard_pct": jacc_pct,
                 "confidence_pct": conf_j_to_i,
-                "combined_tc": round(combined_tc, 2),
-                "synergy_delta": round(combined_tc - beh_by_idx[j]["TC"], 2),
-            })
+                "combined_tc": round(combined_tc, 2) if combined_tc is not None else None,
+                "synergy_delta": round(combined_tc - beh_by_idx[j]["TC"], 2) if combined_tc is not None else None,
+                "no_co_occurrence": inter == 0,
+            }
 
-    # Keep top 8 strongest neighbors per behavior sorted by co_pe / jaccard
+            if inter > 0:
+                focal_neighbors[i].append(entry_i)
+                focal_neighbors[j].append(entry_j)
+            focal_flops[i].append(entry_i)
+            focal_flops[j].append(entry_j)
+
+    # Keep top 10 strongest neighbors and top 10 weakest/0% flop neighbors per behavior
     top_neighbors_map: Dict[str, List[Dict[str, Any]]] = {}
-    for b_idx, n_list in focal_neighbors.items():
+    flop_neighbors_map: Dict[str, List[Dict[str, Any]]] = {}
+    for b_idx in range(n_behaviors):
+        n_list = focal_neighbors[b_idx]
         n_list.sort(key=lambda x: (x["jaccard"], x["co_pe"]), reverse=True)
-        top_neighbors_map[str(b_idx)] = n_list[:8]
+        top_neighbors_map[str(b_idx)] = n_list[:10]
+
+        f_list = focal_flops[b_idx]
+        f_list.sort(key=lambda x: (x["confidence_pct"], x["co_pe"], -x["S"]))
+        flop_neighbors_map[str(b_idx)] = f_list[:10]
 
     # Pick default focal behavior: the most frequent slow bottleneck (or highest TC behavior)
     slow_behs = [b for b in behaviors if b["zone"] == "high"]
@@ -1112,6 +1120,7 @@ def compute_behavior_network_and_quadrant(
         "default_focal_idx": default_focal_idx,
         "behaviors": behaviors,
         "focal_neighbors": top_neighbors_map,
+        "focal_flop_neighbors": flop_neighbors_map,
         "bubbles": bubbles,
     }
 
