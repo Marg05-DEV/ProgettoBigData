@@ -466,17 +466,13 @@ class DataStore:
         executions = getattr(self.bundle, "executions", [])
         self.n_executions = len(executions)
 
-        # Assign standardized object colors once per dataset load from the 20-color pool
+        # Assign standardized object colors deterministically from the 20-color pool
         obj_types_map = getattr(self.bundle, "obj_types_map", {})
         all_obj_types = list(self.types)
         for ot in sorted(set(obj_types_map.values())):
             if ot and ot not in all_obj_types:
                 all_obj_types.append(ot)
-        primary_pool = list(OBJECT_COLOR_POOL[:8])
-        secondary_pool = list(OBJECT_COLOR_POOL[8:])
-        random.shuffle(primary_pool)
-        random.shuffle(secondary_pool)
-        pool_copy = primary_pool + secondary_pool
+        pool_copy = list(OBJECT_COLOR_POOL)
         self.object_colors = {
             ot: pool_copy[i % len(pool_copy)]
             for i, ot in enumerate(all_obj_types)

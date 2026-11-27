@@ -660,15 +660,27 @@ function toggleBehZone(zoneKey) {
 function setPage1FilterCollapsed(collapsed) {
   state.page1FilterCollapsed = collapsed;
   const grid = document.getElementById("page1-split-grid");
-  const toggleBtn = document.getElementById("btn-toggle-page1-filter");
+  const flapBtn = document.getElementById("page1-filter-flap");
+  const flapArrow = document.getElementById("page1-flap-arrow");
+  const flapText = document.getElementById("page1-flap-text");
+
   grid?.classList.toggle("right-collapsed", collapsed);
-  if (toggleBtn) {
-    toggleBtn.textContent = collapsed ? "📊 Mostra Distribuzione & Filtri" : "▶ Nascondi Filtri";
+  if (flapBtn) {
+    flapBtn.setAttribute("aria-expanded", String(!collapsed));
+    flapBtn.title = collapsed
+      ? "Clicca sull'aletta per aprire Distribuzione KPI & Filtro"
+      : "Clicca sull'aletta per chiudere Distribuzione KPI & Filtro";
+  }
+  if (flapArrow) {
+    flapArrow.textContent = collapsed ? "◀" : "▶";
+  }
+  if (flapText) {
+    flapText.textContent = collapsed ? "📊 Apri Distribuzione & Filtro KPI" : "📊 Chiudi Distribuzione & Filtro";
   }
   if (!collapsed) {
     setTimeout(() => {
       if (state.behDistChart) state.behDistChart.resize();
-    }, 220);
+    }, 180);
   }
 }
 
@@ -709,10 +721,10 @@ async function loadSituationTable() {
     </th>`;
   });
   hHtml += `
-    <th class="sit-sortable-th" data-sort="TC" style="background:#fef3c7;" title="Clicca per ordinare per Tempo di Completamento (TC)">
+    <th class="sticky-col-right-tc sit-sortable-th" data-sort="TC" title="Clicca per ordinare per Tempo di Completamento (TC)">
       TC ${renderSituationSortArrow("TC")}
     </th>
-    <th class="sit-sortable-th" data-sort="S" style="background:#e0e7ff;" title="Clicca per ordinare per numero di Behaviors attivi (S)">
+    <th class="sticky-col-right-s sit-sortable-th" data-sort="S" title="Clicca per ordinare per numero di Behaviors attivi (S)">
       S ${renderSituationSortArrow("S")}
     </th>
   </tr>`;
@@ -755,8 +767,8 @@ async function loadSituationTable() {
         return `<tr>
           <td class="sticky-col-left">${r.pe_id} <small class="muted-text">(${r.leading_object})</small></td>
           ${fCells}
-          <td style="font-weight:700;text-align:right;">${formatTC(r.TC)}</td>
-          <td style="font-weight:700;">${r.S}</td>
+          <td class="sticky-col-right-tc" style="font-weight:700;text-align:right;">${formatTC(r.TC)}</td>
+          <td class="sticky-col-right-s" style="font-weight:700;">${r.S}</td>
         </tr>`;
       })
       .join("");
@@ -827,7 +839,11 @@ function renderBehaviorsTable() {
     if (q) {
       const matchId = b.id.toLowerCase().includes(q);
       const matchFlow = b.short_flow.toLowerCase().includes(q);
-      const matchObj = (b.objects_involved || []).join(" ").toLowerCase().includes(q);
+      const chipsText = (b.object_chips || [])
+        .map((c) => `${c.type || ""} ${c.display || ""}`)
+        .join(" ")
+        .toLowerCase();
+      const matchObj = (b.objects_involved || []).join(" ").toLowerCase().includes(q) || chipsText.includes(q);
       if (!matchId && !matchFlow && !matchObj) return false;
     }
     return true;
@@ -863,11 +879,18 @@ function renderBehaviorsTable() {
           ? `<span class="band-val high">🔴 Lento</span>`
           : `<span class="band-val mid">🟡 Medio</span>`;
 
-      const objs = (b.objects_involved || [])
-        .map((o) => {
-          const pal = getObjectColor(o);
+      const rawChips =
+        Array.isArray(b.object_chips) && b.object_chips.length > 0
+          ? b.object_chips
+          : (b.objects_involved || []).map((o) => ({ type: o, display: o }));
+
+      const objs = rawChips
+        .map((chip) => {
+          const objType = chip.type || chip.display || "";
+          const disp = chip.display || objType;
+          const pal = getObjectColor(objType);
           return `<span class="obj-color-chip" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
-            <span class="obj-color-dot" style="background:${pal.border};"></span>${o}
+            <span class="obj-color-dot" style="background:${pal.border};"></span>${escapeXml(disp)}
           </span>`;
         })
         .join("");
@@ -1022,7 +1045,12 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
         .slice(0, 5)
         .map((r, idx) => {
           const cardDesc = r.cardinality.includes("*") ? "più oggetti (*)" : "singolo oggetto (1 ➔ 1)";
-          return `<div>${idx + 1}. Da <strong>${r.from_activity}</strong> a <strong>${r.to_activity}</strong> tramite <em>${r.object_type}</em> (${cardDesc})</div>`;
+          const pal = getObjectColor(r.object_type);
+          const objDisp = r.object_display || r.object_type;
+          const chipHtml = `<span class="obj-color-chip obj-color-chip-sm" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};vertical-align:middle;">
+            <span class="obj-color-dot" style="background:${pal.border};"></span>${escapeXml(objDisp)}
+          </span>`;
+          return `<div>${idx + 1}. Da <strong>${r.from_activity}</strong> a <strong>${r.to_activity}</strong> tramite ${chipHtml} (${cardDesc})</div>`;
         })
         .join("");
   }
@@ -1068,8 +1096,8 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
     cardBorder = "#166534";
   }
 
-  const maxObjLen = Math.max(...rows.map((o) => String(o.type || "").length), 8);
-  const w = Math.max(215, Math.min(295, Math.max(actTitle.length * 8.5 + 32, maxObjLen * 7.5 + 125)));
+  const maxObjLen = Math.max(...rows.map((o) => String(o.display || o.type || "").length), 8);
+  const w = Math.max(220, Math.min(335, Math.max(actTitle.length * 8.5 + 32, maxObjLen * 7.3 + 128)));
   const headerH = 34;
   const rowH = 27;
   const padBottom = 6;
@@ -1079,6 +1107,7 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
   rows.forEach((obj, i) => {
     const ry = headerH + i * rowH;
     const oType = String(obj.type || "");
+    const oDisp = String(obj.display || oType || "");
     const card = String(obj.cardinality || "1");
     const isMulti = card.includes("*");
     const cardText = card === "-" ? "-" : isMulti ? "molti (*)" : "singolo (1)";
@@ -1087,12 +1116,12 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
     const sepLine =
       i > 0 ? `<line x1="8" y1="${ry}" x2="${w - 8}" y2="${ry}" stroke="#e2e8f0" stroke-width="1"/>` : "";
 
-    const pillW = Math.min(w - 102, Math.max(58, oType.length * 7.2 + 24));
+    const pillW = Math.min(w - 98, Math.max(58, oDisp.length * 7.1 + 24));
     rowsSvg += `
       ${sepLine}
       <rect x="10" y="${ry + 4}" width="${pillW}" height="19" rx="5" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.4"/>
       <circle cx="19" cy="${ry + 13.5}" r="3.8" fill="${pal.border}"/>
-      <text x="27" y="${ry + 17.5}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="${pal.text}">${escapeXml(oType)}</text>
+      <text x="27" y="${ry + 17.5}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="${pal.text}">${escapeXml(oDisp)}</text>
       <rect x="${w - 82}" y="${ry + 4.5}" width="72" height="18" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
       <text x="${w - 46}" y="${ry + 17}" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#334155">${escapeXml(cardText)}</text>
     `;
@@ -1891,7 +1920,10 @@ function bindEvents() {
     if (e.target.id === "abstraction-modal") closeAbstractionModal();
   });
 
-  // Page 1 collapsible right filter panel
+  // Page 1 right-edge vertical flap ("aletta") for collapsible distribution/filter panel
+  document.getElementById("page1-filter-flap")?.addEventListener("click", () => {
+    setPage1FilterCollapsed(!state.page1FilterCollapsed);
+  });
   document.getElementById("btn-toggle-page1-filter")?.addEventListener("click", () => {
     setPage1FilterCollapsed(!state.page1FilterCollapsed);
   });

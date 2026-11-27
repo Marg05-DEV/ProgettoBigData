@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OCPM Behavior Explorer — Big Data Analytics</title>
-  <link rel="stylesheet" href="/static/style.css?v=20" />
+  <link rel="stylesheet" href="/static/style.css?v=21" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -57,12 +57,12 @@
   <main class="main-container">
 
     <!-- =====================================================================
-         PAGINA 1: SITUATION TABLE (LEFT) & COLLAPSIBLE BEHAVIOR DISTRIBUTION (RIGHT)
+         PAGINA 1: SITUATION TABLE (LEFT) & RIGHT-EDGE FLAP / FILTER DRAWER (RIGHT)
          ===================================================================== -->
     <section id="tab-page1" class="tab-view">
       <div class="page1-split-grid" id="page1-split-grid">
 
-        <!-- LEFT: SITUATION TABLE -->
+        <!-- LEFT: SITUATION TABLE (Sticky PE on left, scrollable B1..BN in middle, sticky TC & S on right) -->
         <div class="panel-card page1-table-card">
           <div class="card-header">
             <div class="title-with-info">
@@ -70,15 +70,12 @@
               <span class="info-tip-wrap">
                 <button type="button" class="info-btn" aria-label="Informazioni Situation Table">ⓘ</button>
                 <span class="info-tip-popover">
-                  Matrice booleana tra Process Execution (righe) e Behaviors estratti (colonne). Clicca sull'intestazione di qualsiasi Behavior (<strong>B1, B2...</strong>) o su una cella <strong>Y</strong> per aprire il Pop-up con il Grafo del Behavior. Clicca su <strong>PE</strong>, <strong>TC</strong> o <strong>S</strong> per ordinare la tabella.
+                  Matrice booleana tra Process Execution (righe) e Behaviors estratti (colonne). Solo le colonne centrali dei Behaviors (<strong>B1..BN</strong>) scorrono orizzontalmente, mentre <strong>PE</strong> resta fissa a sinistra e i KPI (<strong>TC</strong>, <strong>S</strong>) restano fissi a destra. Clicca sull'aletta sul bordo destro per aprire o chiudere la distribuzione/filtro.
                 </span>
               </span>
             </div>
             <div class="header-actions">
-              <input type="text" id="pe-search" class="input-sm" placeholder="Cerca PE o ordine..." style="width:160px;" />
-              <button type="button" class="btn btn-sm" id="btn-toggle-page1-filter" title="Mostra o nascondi il pannello Distribuzione & Filtri">
-                ▶ Nascondi Filtri
-              </button>
+              <input type="text" id="pe-search" class="input-sm" placeholder="Cerca PE o ordine..." style="width:180px;" />
             </div>
           </div>
 
@@ -99,76 +96,88 @@
           </div>
         </div>
 
-        <!-- RIGHT: COLLAPSIBLE BEHAVIOR-CENTRIC DISTRIBUTION CHART + 3 CLICKABLE ZONES -->
-        <div class="panel-card page1-filter-panel" id="page1-filter-panel">
-          <div class="card-header">
-            <div class="title-with-info">
-              <h2 class="card-title">Distribuzione Behaviors per TC</h2>
-              <span class="info-tip-wrap">
-                <button type="button" class="info-btn" aria-label="Informazioni Distribuzione Behaviors">ⓘ</button>
-                <span class="info-tip-popover">
-                  Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) in base all'intervallo di valore del KPI <strong>TC</strong> (da min a max): la soglia percentuale viene divisa equamente sulle due code dell'intervallo. Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors.
+        <!-- RIGHT-EDGE COLLAPSIBLE DRAWER + VERTICAL FLAP ("ALETTA") -->
+        <div class="page1-right-drawer" id="page1-right-drawer">
+          <button
+            type="button"
+            class="page1-filter-flap"
+            id="page1-filter-flap"
+            aria-expanded="true"
+            title="Clicca per aprire o chiudere la barra con Distribuzione KPI & Filtro"
+          >
+            <span class="flap-arrow" id="page1-flap-arrow">▶</span>
+            <span class="flap-text" id="page1-flap-text">📊 Distribuzione &amp; Filtro KPI</span>
+          </button>
+
+          <div class="panel-card page1-filter-panel" id="page1-filter-panel">
+            <div class="card-header">
+              <div class="title-with-info">
+                <h2 class="card-title">Distribuzione Behaviors per TC</h2>
+                <span class="info-tip-wrap">
+                  <button type="button" class="info-btn" aria-label="Informazioni Distribuzione Behaviors">ⓘ</button>
+                  <span class="info-tip-popover">
+                    Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) in base all'intervallo di valore del KPI <strong>TC</strong> (da min a max): la soglia percentuale viene divisa equamente sulle due code dell'intervallo. Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors.
+                  </span>
                 </span>
-              </span>
-            </div>
-            <div class="header-actions">
-              <div class="slider-control-group">
-                <label for="input-beh-threshold">Soglia code:</label>
-                <input type="range" id="input-beh-threshold" class="range-slider" min="1" max="99" step="1" value="20" />
-                <span id="beh-threshold-val" class="slider-val-badge">20%</span>
               </div>
-              <button type="button" class="btn btn-xs" id="btn-collapse-page1-filter" title="Chiudi pannello verso destra">✕</button>
-            </div>
-          </div>
-
-          <div class="page1-chart-body">
-            <div class="beh-chart-box">
-              <canvas id="beh-distribution-chart"></canvas>
-            </div>
-
-            <div class="hint-text" id="beh-tail-hint" style="text-align:center;margin:4px 0 8px 0;">
-              (10% range TC Veloci | 80% Medi | 10% range TC Lenti)
+              <div class="header-actions">
+                <div class="slider-control-group">
+                  <label for="input-beh-threshold">Soglia code:</label>
+                  <input type="range" id="input-beh-threshold" class="range-slider" min="1" max="99" step="1" value="20" />
+                  <span id="beh-threshold-val" class="slider-val-badge">20%</span>
+                </div>
+              </div>
             </div>
 
-            <div class="beh-zones-col">
-              <button class="beh-zone-card active" data-zone="low" id="bcard-low">
-                <div class="bzc-head">
-                  <span class="bzc-badge low">🟢 Zona 1 — Veloci (TC Sotto Media)</span>
-                  <strong id="bzc-low-count">0 Behaviors</strong>
-                </div>
-                <div class="bzc-stats">
-                  <span>TC Medio: <strong id="bzc-low-tc">-</strong></span>
-                  <span>Supporto Medio: <strong id="bzc-low-s">-</strong></span>
-                </div>
-              </button>
+            <div class="page1-chart-body">
+              <div class="beh-chart-box">
+                <canvas id="beh-distribution-chart"></canvas>
+              </div>
 
-              <button class="beh-zone-card active" data-zone="mid" id="bcard-mid">
-                <div class="bzc-head">
-                  <span class="bzc-badge mid">🟡 Zona 2 — Standard (TC In Media)</span>
-                  <strong id="bzc-mid-count">0 Behaviors</strong>
-                </div>
-                <div class="bzc-stats">
-                  <span>TC Medio: <strong id="bzc-mid-tc">-</strong></span>
-                  <span>Supporto Medio: <strong id="bzc-mid-s">-</strong></span>
-                </div>
-              </button>
+              <div class="hint-text" id="beh-tail-hint" style="text-align:center;margin:4px 0 8px 0;">
+                (10% range TC Veloci | 80% Medi | 10% range TC Lenti)
+              </div>
 
-              <button class="beh-zone-card active" data-zone="high" id="bcard-high">
-                <div class="bzc-head">
-                  <span class="bzc-badge high">🔴 Zona 3 — Lenti / Colli di Bottiglia</span>
-                  <strong id="bzc-high-count">0 Behaviors</strong>
-                </div>
-                <div class="bzc-stats">
-                  <span>TC Medio: <strong id="bzc-high-tc">-</strong></span>
-                  <span>Supporto Medio: <strong id="bzc-high-s">-</strong></span>
-                </div>
-              </button>
-
-              <div class="bzc-actions" style="margin-top:6px;">
-                <button class="btn btn-xs" id="btn-reset-beh-zones">Seleziona Tutte</button>
-                <button class="btn btn-primary" id="btn-goto-behaviors-list">
-                  📋 Vedi Lista Behaviors Filtrati ➔
+              <div class="beh-zones-col">
+                <button class="beh-zone-card active" data-zone="low" id="bcard-low">
+                  <div class="bzc-head">
+                    <span class="bzc-badge low">🟢 Zona 1 — Veloci (TC Sotto Media)</span>
+                    <strong id="bzc-low-count">0 Behaviors</strong>
+                  </div>
+                  <div class="bzc-stats">
+                    <span>TC Medio: <strong id="bzc-low-tc">-</strong></span>
+                    <span>Supporto Medio: <strong id="bzc-low-s">-</strong></span>
+                  </div>
                 </button>
+
+                <button class="beh-zone-card active" data-zone="mid" id="bcard-mid">
+                  <div class="bzc-head">
+                    <span class="bzc-badge mid">🟡 Zona 2 — Standard (TC In Media)</span>
+                    <strong id="bzc-mid-count">0 Behaviors</strong>
+                  </div>
+                  <div class="bzc-stats">
+                    <span>TC Medio: <strong id="bzc-mid-tc">-</strong></span>
+                    <span>Supporto Medio: <strong id="bzc-mid-s">-</strong></span>
+                  </div>
+                </button>
+
+                <button class="beh-zone-card active" data-zone="high" id="bcard-high">
+                  <div class="bzc-head">
+                    <span class="bzc-badge high">🔴 Zona 3 — Lenti / Colli di Bottiglia</span>
+                    <strong id="bzc-high-count">0 Behaviors</strong>
+                  </div>
+                  <div class="bzc-stats">
+                    <span>TC Medio: <strong id="bzc-high-tc">-</strong></span>
+                    <span>Supporto Medio: <strong id="bzc-high-s">-</strong></span>
+                  </div>
+                </button>
+
+                <div class="bzc-actions" style="margin-top:6px;">
+                  <button class="btn btn-xs" id="btn-reset-beh-zones">Seleziona Tutte</button>
+                  <button class="btn btn-primary" id="btn-goto-behaviors-list">
+                    📋 Vedi Lista Behaviors Filtrati ➔
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -526,6 +535,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20"></script>
+  <script src="/static/app.js?v=21"></script>
 </body>
 </html>
