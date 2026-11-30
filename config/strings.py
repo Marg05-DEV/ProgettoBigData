@@ -1,0 +1,281 @@
+"""
+==============================================================================
+CATALOGO CENTRALIZZATO DELLE STRINGHE UI & DEFINIZIONI SCIENTIFICHE (OCPM)
+==============================================================================
+Questo file raccoglie in un unico dizionario (`STRINGS`) tutti i testi, titoli,
+etichette, tooltip informativi (ⓘ) e nomenclature scientifiche usate:
+  1. Nel template HTML (`templates/index.html`) tramite Jinja2: `{{ s.chiave | safe }}`
+  2. Nello script frontend (`static/app.js`) tramite `window.STRINGS.chiave` (o `STRINGS.chiave`)
+
+Per modificare qualsiasi testo o definizione scientifica dell'applicazione:
+  - Modifica il valore della chiave corrispondente in questo file e salva.
+  - Ricarica la pagina nel browser (F5): `app.py` ricarica automaticamente
+    questo modulo a ogni richiesta della pagina principale.
+==============================================================================
+"""
+
+from typing import Dict
+
+STRINGS: Dict[str, str] = {
+    # =========================================================================
+    # 0. INTESTAZIONE GLOBALE & BARRA DI NAVIGAZIONE SUPERIORE (TOPBAR)
+    # =========================================================================
+    "page_window_title": "OCPM Behavior Explorer — Big Data Analytics",
+    "brand_logo_short": "OC",
+    "brand_title": "OCPM Behavior Analytics",
+    "brand_subtitle_loading": "Caricamento dataset in corso...",
+
+    # Tab di navigazione (3 viste principali)
+    "nav_tab1_label": "📊 1. Situation Table &amp; Grafico",
+    "nav_tab2_label": "📋 2. Lista Behaviors",
+    "nav_tab3_label": "🕸️ 3. Mappa Visiva &amp; Relazioni Behaviors",
+
+    # Controlli globali a destra nella topbar
+    "topbar_cfg_btn_tooltip": "Apri albero delle configurazioni di astrazione (γ)",
+    "topbar_unit_label": "Unità TC:",
+    "topbar_unit_pretty": "Giorni / Ore / Min",
+    "topbar_unit_raw": "Secondi (grezzo)",
+    "topbar_data_btn": "📂 Dati",
+
+    # =========================================================================
+    # 1. PAGINA 1: SITUATION TABLE (SINISTRA) & DISTRIBUZIONE / FILTRO (DESTRA)
+    # =========================================================================
+    "page1_table_title": "Situation Table (PE &times; Behaviors)",
+    "page1_table_info_aria": "Informazioni Situation Table",
+    "page1_table_info_tooltip": (
+        "Matrice booleana tra Process Execution (righe) e Behaviors estratti (colonne). "
+        "Solo le colonne centrali dei Behaviors (<strong>B1..BN</strong>) scorrono orizzontalmente, "
+        "mentre <strong>PE</strong> resta fissa a sinistra e i KPI (<strong>TC</strong>, <strong>S</strong>) "
+        "restano fissi a destra. Clicca sull'aletta sul bordo destro per aprire o chiudere la distribuzione/filtro."
+    ),
+    "page1_pe_search_placeholder": "Cerca PE o ordine...",
+    "page1_col_pe_header": "Process Execution (PE)",
+    "page1_col_pe_tooltip": "Clicca per ordinare per Process Execution",
+    "page1_col_tc_header": "TC",
+    "page1_col_tc_tooltip": "Clicca per ordinare per Tempo di Completamento (TC)",
+    "page1_col_s_header": "S",
+    "page1_col_s_tooltip": "Clicca per ordinare per numero di Behaviors attivi (S)",
+    "page1_empty_rows": "Nessuna Process Execution trovata.",
+    "page1_btn_prev": "◀ Prec",
+    "page1_btn_next": "Succ ▶",
+
+    # Aletta laterale ("flap") sul bordo destro di Pagina 1
+    "page1_flap_open_label": "📊 Apri Distribuzione & Filtro KPI",
+    "page1_flap_close_label": "📊 Chiudi Distribuzione & Filtro",
+    "page1_flap_default_label": "📊 Distribuzione &amp; Filtro KPI",
+    "page1_flap_open_tooltip": "Clicca sull'aletta per aprire Distribuzione KPI & Filtro",
+    "page1_flap_close_tooltip": "Clicca sull'aletta per chiudere Distribuzione KPI & Filtro",
+
+    # Pannello destro Pagina 1: Distribuzione Behaviors per TC & 3 Fasce
+    "page1_dist_title": "Distribuzione Behaviors per TC",
+    "page1_dist_info_aria": "Informazioni Distribuzione Behaviors",
+    "page1_dist_info_tooltip": (
+        "Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) in base all'intervallo di valore "
+        "del KPI <strong>TC</strong> (da min a max): la soglia percentuale viene divisa equamente "
+        "sulle due code dell'intervallo. Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors."
+    ),
+    "page1_threshold_label": "Soglia code:",
+    "page1_zone1_badge": "🟢 Zona 1 — Veloci (TC Sotto Media)",
+    "page1_zone2_badge": "🟡 Zona 2 — Standard (TC In Media)",
+    "page1_zone3_badge": "🔴 Zona 3 — Lenti / Colli di Bottiglia",
+    "page1_zone_tc_label": "TC Medio:",
+    "page1_zone_support_label": "Supporto Medio:",
+    "page1_btn_select_all_zones": "Seleziona Tutte",
+    "page1_btn_goto_behaviors": "📋 Vedi Lista Behaviors Filtrati ➔",
+
+    # Etichette grafico Chart.js di Pagina 1 (usate in app.js)
+    "page1_chart_density_label": "Curva di Densità Behaviors",
+    "page1_chart_bars_label": "N° Behaviors (clicca per filtrare)",
+    "page1_chart_x_axis": "Tempo di Completamento Medio del Behavior (TC)",
+    "page1_chart_y_axis": "N° Behaviors",
+    "page1_chart_cut_low": "Veloci",
+    "page1_chart_cut_mean": "TC Medio",
+    "page1_chart_cut_high": "Lenti",
+
+    # =========================================================================
+    # 2. PAGINA 2: LISTA DEI BEHAVIORS ESTRATTI & DEFINIZIONI KPI
+    # =========================================================================
+    "page2_title": "📋 Lista dei Behaviors Estratti",
+    "page2_info_aria": "Informazioni Lista Behaviors",
+    "page2_info_tooltip": (
+        "Clicca su qualsiasi riga per aprire il Pop-up con il Grafo UML e i KPI del Behavior. "
+        "Puoi ordinare cliccando direttamente sulle intestazioni delle colonne, oppure spuntare fino a "
+        "<strong>2 Behaviors</strong> per confrontarli fianco a fianco in una finestra dedicata."
+    ),
+    "page2_search_placeholder": "Cerca attività o ID...",
+    "page2_btn_compare_prefix": "⚖️ Confronta",
+    "page2_col_id": "ID",
+    "page2_col_sequence_objects": "Sequenza Attività &amp; Oggetti Coinvolti",
+    "page2_col_graph": "Grafo",
+    "page2_btn_view_graph": "🔍 Vedi Grafo",
+    "page2_empty_filtered": "Nessun Behavior corrisponde ai filtri selezionati.",
+
+    # Definizioni scientifiche dei 4 KPI nelle intestazioni di colonna (Pagina 2 & Pop-up)
+    "kpi_s_symbol": "S",
+    "kpi_s_tooltip": (
+        "<strong>Supporto (S)</strong>: numero e percentuale di Process Execution in cui il Behavior si verifica."
+    ),
+    "kpi_tc_symbol": "TC",
+    "kpi_tc_tooltip": (
+        "<strong>Tempo di Completamento (TC)</strong>: durata media delle Process Execution in cui il Behavior è presente."
+    ),
+    "kpi_tc_comp_tooltip": (
+        "<strong>TC Complementare (<span class=\"kpi-overline\">TC</span>)</strong>: durata media delle Process Execution "
+        "in cui il Behavior <em>non</em> è presente."
+    ),
+    "kpi_impact_tooltip": (
+        "<strong>Impatto su TC (<span class=\"kpi-overline\">TC</span> &minus; TC)</strong>: differenza tra il tempo senza "
+        "il Behavior e quello con il Behavior. Positivo (verde) = velocizza; negativo (rosso) = rallenta."
+    ),
+
+    # Badge di zona e impatto nelle righe della tabella (usati in app.js)
+    "badge_zone_low": "🟢 Veloce",
+    "badge_zone_mid": "🟡 Medio",
+    "badge_zone_high": "🔴 Lento",
+    "impact_faster_prefix": "⚡ Velocizza",
+    "impact_slower_prefix": "🐢 Rallenta",
+    "impact_neutral": "Neutro",
+
+    # =========================================================================
+    # 3. PAGINA 3: MAPPA VISIVA & RELAZIONI TRA BEHAVIORS (GRAFO FOCALE + BOLLE)
+    # =========================================================================
+    "page3_focal_title": "🎯 1. Grafo Focale delle Relazioni (Effetto Domino)",
+    "page3_focal_info_aria": "Informazioni Grafo Focale",
+    "page3_focal_info_tooltip": (
+        "Mostra a sinistra il Behavior centrale e a destra i legami <strong>Top</strong> (più co-occorrenti) "
+        "o <strong>Flop</strong> (meno co-occorrenti, inclusi gli 0%). Clicca su un nodo vicino per spostare "
+        "il focus su di esso, oppure sul nodo centrale per aprirne il grafo UML. Attiva <strong>⚖️ Confronta 2</strong> "
+        "per selezionare due nodi dal grafo e confrontarli."
+    ),
+    "page3_focal_select_tooltip": "Behavior al centro",
+    "page3_focal_links_label": "Legami:",
+    "page3_focal_mode_top": "🔥 Top",
+    "page3_focal_mode_top_tooltip": "Mostra i legami più frequenti",
+    "page3_focal_mode_flop": "❄️ Flop",
+    "page3_focal_mode_flop_tooltip": "Mostra i legami minimi / 0%",
+    "page3_focal_btn_inspect": "🔍 Grafo",
+    "page3_focal_btn_inspect_tooltip": "Apri il Pop-up del Behavior centrale",
+
+    # Legenda del Grafo Focale
+    "page3_legend_zones_label": "Fasce:",
+    "page3_legend_zone_low": "Veloci ✓",
+    "page3_legend_zone_mid": "Medi ✓",
+    "page3_legend_zone_high": "Lenti ✓",
+    "page3_legend_arrows_label": "Frecce:",
+    "page3_legend_arrow_worse": "➔ Peggiora TC",
+    "page3_legend_arrow_better": "➔ Stabile/Migliore",
+    "page3_legend_arrow_zero": "┄ 0% mai insieme",
+
+    # Banner modalità confronto nel Grafo Focale
+    "page3_compare_banner_prefix": "Modalità Confronto attiva:",
+    "page3_compare_banner_text": "clicca su 2 nodi del grafo per confrontarli",
+    "page3_compare_none_selected": "nessuno selezionato",
+    "page3_compare_btn_launch": "⚖️ Apri Confronto",
+    "page3_compare_btn_cancel": "Annulla",
+
+    # Card destra Pagina 3: Mappa Strategica a 4 Quadranti
+    "page3_bubble_title": "🫧 2. Mappa Strategica (4 Quadranti: TC vs Supporto S)",
+    "page3_bubble_info_aria": "Informazioni Mappa Strategica",
+    "page3_bubble_info_tooltip": (
+        "Posiziona ogni Behavior per Tempo Medio <strong>TC</strong> (asse X) e Supporto <strong>S</strong> (asse Y) "
+        "rispetto alle medie (linee tratteggiate). Tutte le bolle hanno dimensione uniforme per massima leggibilità. "
+        "Clicca una bolla per portarla al centro del Grafo Focale (secondo click per aprire il pop-up UML)."
+    ),
+    "page3_bubble_legend_q1": "Alto-Dx: 🚨 Critici (Frequenti &amp; Lenti)",
+    "page3_bubble_legend_q2": "Alto-Sx: 🚀 Pilastri Veloci (Frequenti &amp; Rapidi)",
+    "page3_bubble_legend_q4": "Basso-Dx: ⚠️ Anomalie (Rari &amp; Lenti)",
+
+    # Etichette dei 4 quadranti e assi sul canvas Chart.js (usate in app.js)
+    "page3_canvas_q_fast_pillars": "🚀 PILASTRI VELOCI (Frequenti & Rapidi)",
+    "page3_canvas_q_critical_bottlenecks": "🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)",
+    "page3_canvas_q_fast_niche": "💡 RAPIDI RARI (Nicchia)",
+    "page3_canvas_q_slow_anomalies": "⚠️ ANOMALIE LENTE (Rari & Lenti)",
+    "page3_canvas_x_axis": "Tempo di Completamento Medio (TC) ➔ Più a destra = Più lento",
+    "page3_canvas_y_axis": "Supporto (S) ➔ Più in alto = Più frequente",
+
+    # =========================================================================
+    # 4. POP-UP MODAL 1: GRAFO DEL SINGOLO BEHAVIOR (STILE CLASSI UML) & KPI
+    # =========================================================================
+    "modal_beh_default_title": "Struttura del Behavior",
+    "modal_beh_info_aria": "Guida grafo UML",
+    "modal_beh_info_tooltip": (
+        "Riquadri = Attività + oggetti coinvolti con molteplicità (<strong>singolo (1)</strong> o "
+        "<strong>molti (*)</strong>). Frecce colorate = flusso di ciascun tipo di oggetto tra attività successive."
+    ),
+    "modal_beh_btn_fit": "🔍 Adatta Grafo",
+    "modal_beh_btn_fit_tooltip": "Centra e adatta il grafo",
+    "modal_beh_btn_close_tooltip": "Chiudi (oppure premi Indietro nel browser)",
+
+    # Tooltip dei 4 KPI nel pop-up del singolo Behavior
+    "modal_beh_kpi_s_tooltip": "Supporto (S): numero e % di Process Execution in cui il Behavior si verifica.",
+    "modal_beh_kpi_tc_tooltip_prefix": "Tempo di Completamento medio delle Process Execution con",
+    "modal_beh_kpi_tc_comp_tooltip_prefix": "Tempo di Completamento medio complementare (Process Execution senza",
+    "modal_beh_kpi_impact_tooltip": (
+        "Impatto sul tempo: differenza tra <span class=\"kpi-overline\">TC</span> (senza) e TC (con). "
+        "Positivo = velocizza, negativo = rallenta."
+    ),
+
+    # Testi cardinalità nei nodi UML e spiegazione passaggi (usati in app.js)
+    "uml_card_many": "molti (*)",
+    "uml_card_single": "singolo (1)",
+    "uml_step_card_many": "più oggetti (*)",
+    "uml_step_card_single": "singolo oggetto (1 ➔ 1)",
+    "modal_beh_steps_header_prefix": "Passaggi del Behavior",
+    "modal_beh_single_activity_prefix": "Attività singola:",
+
+    # =========================================================================
+    # 5. POP-UP MODAL 2: CONFRONTO DIRETTO TRA 2 BEHAVIORS
+    # =========================================================================
+    "modal_cmp_title": "⚖️ Confronto Diretto tra Behaviors",
+    "modal_cmp_info_aria": "Informazioni Confronto",
+    "modal_cmp_info_tooltip": (
+        "Confronto strutturale e temporale tra 2 Behaviors: i nodi con header <strong>verde</strong> "
+        "rappresentano attività in comune, quelli con header <strong>giallo/ambra</strong> attività esclusive "
+        "di quel Behavior. I badge oggetto mantengono i colori standard del dataset."
+    ),
+    "modal_cmp_shared_activities_label": "Attività in Comune (header verde):",
+    "modal_cmp_exclusive_activities_label": "Attività Esclusive (header ambra):",
+    "modal_cmp_co_occurrence_label": "Esecuzioni (PE) con entrambi:",
+    "modal_cmp_impact_label": "Impatto (<span class=\"kpi-overline\">TC</span> &minus; TC):",
+
+    # =========================================================================
+    # 6. POP-UP MODAL 3: ALBERO DELLE CONFIGURAZIONI DI ASTRAZIONE (GAMMA)
+    # =========================================================================
+    "modal_abs_title": "🎛️ Albero delle Configurazioni di Astrazione (&gamma;)",
+    "modal_abs_info_aria": "Informazioni Albero Astrazioni",
+    "modal_abs_info_tooltip": (
+        "Seleziona il livello di astrazione per ciascun tipo di oggetto nella propria gerarchia colorata. "
+        "I livelli non presenti nel file minato sono barrati, mentre le configurazioni che producono "
+        "<strong>0 Behaviors</strong> sono mostrate in grigio solido con badge <strong>0 Beh</strong> e non sono selezionabili."
+    ),
+    "modal_abs_legend_label": "Stato livelli:",
+    "modal_abs_legend_active": "Selezionato (attivo)",
+    "modal_abs_legend_valid": "Disponibile (&ge; 1 Beh)",
+    "modal_abs_legend_cascade": "Disponibile (adatta altri oggetti ⇄)",
+    "modal_abs_legend_zero_beh": "0 Behaviors estratti (non cliccabile)",
+    "modal_abs_legend_unmined": "Non presente nel file minato",
+    "modal_abs_zero_beh_badge": "0 Beh",
+    "modal_abs_tooltip_unmined": "Livello non presente in alcuna configurazione minata",
+    "modal_abs_tooltip_zero_beh": (
+        "Configurazione analizzata ma con 0 Behaviors estratti (nessun pattern supera il supporto minimo) — Non selezionabile"
+    ),
+    "modal_abs_tooltip_incompatible": "Incompatibile con il livello selezionato",
+    "modal_abs_tooltip_cascade": "Clicca per selezionare (adatterà automaticamente gli altri oggetti a una configurazione con Behaviors > 0)",
+    "modal_abs_tooltip_direct": "Clicca per selezionare questo livello",
+    "modal_abs_metric_behaviors": "Behaviors Estratti",
+    "modal_abs_metric_k": "Classi di Equivalenza (K)",
+    "modal_abs_metric_compression": "Compressione",
+    "modal_abs_metric_reduction": "Riduzione",
+    "modal_abs_btn_keep": "✓ Mantieni Configurazione",
+    "modal_abs_btn_apply": "✓ Attiva Questa Configurazione",
+    "modal_abs_badge_current": "✓ Attualmente Attiva",
+
+    # =========================================================================
+    # 7. POP-UP MODAL 4: CARICAMENTO SORGENTE DATI (PKL + CSV + SQLITE)
+    # =========================================================================
+    "modal_loader_title": "📂 Configura Sorgente Dati (PKL + CSV + SQLite OCEL)",
+    "modal_loader_sec1_title": "1. Carica da Percorso Cartella",
+    "modal_loader_btn_load": "Carica",
+    "modal_loader_sec2_title": "2. Carica File dal Computer",
+    "modal_loader_btn_upload": "Upload",
+}

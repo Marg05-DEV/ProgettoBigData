@@ -11,6 +11,14 @@ if (window.cytoscape && window.cytoscapeDagre) {
   window.cytoscape.use(window.cytoscapeDagre);
 }
 
+// Helper to look up externalized strings from config/strings.py (injected as window.STRINGS)
+function S(key, fallback = "") {
+  if (window.STRINGS && window.STRINGS[key] !== undefined) {
+    return window.STRINGS[key];
+  }
+  return fallback;
+}
+
 const state = {
   meta: null,
   cfgIdx: 0,
@@ -248,14 +256,19 @@ function arraysEqual(a, b) {
   return true;
 }
 
-function findExactConfig(cfgTuple) {
+function findExactConfig(cfgTuple, requirePositiveBehaviors = false) {
   const cfgs = (state.meta && state.meta.configurations) || [];
-  return cfgs.find((c) => arraysEqual(c.cfg, cfgTuple)) || null;
+  const found = cfgs.find((c) => arraysEqual(c.cfg, cfgTuple)) || null;
+  if (found && requirePositiveBehaviors && !(found.n_behaviors > 0)) {
+    return null;
+  }
+  return found;
 }
 
 function findBestCompatibleConfig(targetCfg, anchorObjIdx, anchorLevel) {
   const cfgs = (state.meta && state.meta.configurations) || [];
-  const candidates = cfgs.filter((c) => c.cfg[anchorObjIdx] === anchorLevel);
+  // Only snap to configurations that actually have at least 1 Behavior (n_behaviors > 0)
+  const candidates = cfgs.filter((c) => c.cfg[anchorObjIdx] === anchorLevel && c.n_behaviors > 0);
   if (!candidates.length) return null;
 
   candidates.sort((a, b) => {
@@ -296,42 +309,80 @@ function buildConfigTreeHtml(cfgTuple, interactive = false, anchorIdx = 0) {
             }">Lv.${lvIdx}: ${lvName}</span>`;
           }
 
-          // Interactive compatibility check
-          const existsGlobally = configs.some((c) => c.cfg[tIdx] === lvIdx);
-          const compatibleWithAnchor =
+          // 1. Check whether this level exists in the mined .pkl at all, and whether it ever yields > 0 behaviors
+          const matchingAny = configs.filter((c) => c.cfg[tIdx] === lvIdx);
+          const existsGlobally = matchingAny.length > 0;
+          const matchingPositiveGlobal = matchingAny.filter((c) => c.n_behaviors > 0);
+
+          // 2. Check compatibility with current anchor
+          const matchingWithAnchor =
             tIdx === anchorIdx
-              ? existsGlobally
-              : configs.some((c) => c.cfg[tIdx] === lvIdx && c.cfg[anchorIdx] === cfgTuple[anchorIdx]);
+              ? matchingAny
+              : matchingAny.filter((c) => c.cfg[anchorIdx] === cfgTuple[anchorIdx]);
+          const matchingPositiveWithAnchor = matchingWithAnchor.filter((c) => c.n_behaviors > 0);
 
           const testTuple = [...cfgTuple];
           testTuple[tIdx] = lvIdx;
-          const isDirectMatch = Boolean(findExactConfig(testTuple));
-          const requiresCascade = compatibleWithAnchor && !isDirectMatch;
+          const exactCfg = findExactConfig(testTuple);
+          const isExactZeroBeh = Boolean(exactCfg && exactCfg.n_behaviors === 0);
+          const isDirectPositiveMatch = Boolean(exactCfg && exactCfg.n_behaviors > 0);
+
+          // Distinguish between:
+          // - unmined: level does not exist in any mined configuration
+          // - zeroBeh: either the exact configuration (with the other objects as currently selected)
+          //   was mined and yielded 0 Behaviors (e.g. (4,4,3), (5,4,3), (7,0,3), (0,0,0), (2,4,1), (6,4,1), (7,1,1)),
+          //   OR every configuration containing this level globally / with the anchor has 0 Behaviors.
+          // - compatibleValid: not zeroBeh, and at least one configuration has n_behaviors > 0
+          const isZeroBeh =
+            existsGlobally &&
+            (isExactZeroBeh ||
+              matchingPositiveGlobal.length === 0 ||
+              (matchingWithAnchor.length > 0 && matchingPositiveWithAnchor.length === 0));
+          const compatibleValid = !isZeroBeh && matchingPositiveWithAnchor.length > 0;
+          const requiresCascade = compatibleValid && !isDirectPositiveMatch;
+
+          const isClickable = isSelected || compatibleValid;
 
           let cls = "tree-lv-btn";
           if (isSelected) cls += " selected";
-          else if (!compatibleWithAnchor) cls += " disabled";
+          else if (isZeroBeh) cls += " zero-beh";
+          else if (!compatibleValid) cls += " disabled";
           else if (requiresCascade) cls += " cascade-hint";
 
           const styleStr = isSelected
             ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
-            : compatibleWithAnchor
+            : compatibleValid
             ? `background:${pal.bg};color:${pal.text};border-color:${pal.border};`
             : "";
 
           const titleStr = !existsGlobally
-            ? "Livello non presente in alcuna configurazione minata"
-            : !compatibleWithAnchor
-            ? `Incompatibile con ${types[anchorIdx]}:${(levelNames[types[anchorIdx]] || [])[cfgTuple[anchorIdx]]}`
+            ? S("modal_abs_tooltip_unmined", "Livello non presente in alcuna configurazione minata")
+            : isZeroBeh
+            ? S(
+                "modal_abs_tooltip_zero_beh",
+                "Configurazione analizzata ma con 0 Behaviors estratti (nessun pattern supera il supporto minimo) — Non selezionabile"
+              )
+            : !compatibleValid
+            ? `${S("modal_abs_tooltip_incompatible", "Incompatibile con")} ${types[anchorIdx]}:${
+                (levelNames[types[anchorIdx]] || [])[cfgTuple[anchorIdx]]
+              }`
             : requiresCascade
-            ? "Clicca per selezionare (adatterà automaticamente gli altri oggetti compatibili)"
-            : "Clicca per selezionare questo livello";
+            ? S(
+                "modal_abs_tooltip_cascade",
+                "Clicca per selezionare (adatterà automaticamente gli altri oggetti a una configurazione con Behaviors > 0)"
+              )
+            : S("modal_abs_tooltip_direct", "Clicca per selezionare questo livello");
+
+          const zeroBadgeHtml =
+            isZeroBeh && !isSelected
+              ? `<span class="zero-beh-pill">${S("modal_abs_zero_beh_badge", "0 Beh")}</span>`
+              : "";
 
           return `<button type="button" class="${cls}" data-tidx="${tIdx}" data-lv="${lvIdx}" ${
-            !compatibleWithAnchor ? "disabled" : ""
-          } style="${styleStr}" title="${titleStr}">Lv.${lvIdx}: ${lvName}${
+            !isClickable ? "disabled" : ""
+          } style="${styleStr}" title="${titleStr}"><span>Lv.${lvIdx}: ${lvName}${
             requiresCascade && !isSelected ? " ⇄" : ""
-          }</button>`;
+          }</span>${zeroBadgeHtml}</button>`;
         })
         .join(`<span class="tree-arrow">➔</span>`);
 
@@ -376,7 +427,7 @@ function renderAbstractionModalContent() {
 
       const candidate = [...state.draftCfg];
       candidate[tIdx] = lv;
-      const exact = findExactConfig(candidate);
+      const exact = findExactConfig(candidate, true);
       if (exact) {
         state.draftCfg = [...exact.cfg];
       } else {
@@ -537,9 +588,9 @@ function renderBehaviorDistributionChart(data) {
       };
 
       const lines = [
-        { val: data.low_cut, color: "#16a34a", lbl: "Veloci", yOff: 12 },
-        { val: data.mean, color: "#0f172a", lbl: "TC Medio", yOff: 24 },
-        { val: data.high_cut, color: "#dc2626", lbl: "Lenti", yOff: 12 },
+        { val: data.low_cut, color: "#16a34a", lbl: S("page1_chart_cut_low", "Veloci"), yOff: 12 },
+        { val: data.mean, color: "#0f172a", lbl: S("page1_chart_cut_mean", "TC Medio"), yOff: 24 },
+        { val: data.high_cut, color: "#dc2626", lbl: S("page1_chart_cut_high", "Lenti"), yOff: 12 },
       ];
       lines.forEach((ln) => {
         const x = getX(ln.val);
@@ -569,7 +620,7 @@ function renderBehaviorDistributionChart(data) {
       datasets: [
         {
           type: "line",
-          label: "Curva di Densità Behaviors",
+          label: S("page1_chart_density_label", "Curva di Densità Behaviors"),
           data: gauss,
           borderColor: "#0f172a",
           borderWidth: 2,
@@ -579,7 +630,7 @@ function renderBehaviorDistributionChart(data) {
         },
         {
           type: "bar",
-          label: "N° Behaviors (clicca per filtrare)",
+          label: S("page1_chart_bars_label", "N° Behaviors (clicca per filtrare)"),
           data: counts,
           backgroundColor: bgColors,
           borderColor: borderColors,
@@ -626,13 +677,13 @@ function renderBehaviorDistributionChart(data) {
       },
       scales: {
         x: {
-          title: { display: true, text: "Tempo di Completamento Medio del Behavior (TC)", font: { size: 11, weight: "bold" } },
+          title: { display: true, text: S("page1_chart_x_axis", "Tempo di Completamento Medio del Behavior (TC)"), font: { size: 11, weight: "bold" } },
           ticks: { maxTicksLimit: 8, font: { size: 10 } },
           grid: { display: false },
         },
         y: {
           beginAtZero: true,
-          title: { display: true, text: "N° Behaviors", font: { size: 11, weight: "bold" } },
+          title: { display: true, text: S("page1_chart_y_axis", "N° Behaviors"), font: { size: 11, weight: "bold" } },
           ticks: { precision: 0, font: { size: 10 } },
         },
       },
@@ -668,14 +719,16 @@ function setPage1FilterCollapsed(collapsed) {
   if (flapBtn) {
     flapBtn.setAttribute("aria-expanded", String(!collapsed));
     flapBtn.title = collapsed
-      ? "Clicca sull'aletta per aprire Distribuzione KPI & Filtro"
-      : "Clicca sull'aletta per chiudere Distribuzione KPI & Filtro";
+      ? S("page1_flap_open_tooltip", "Clicca sull'aletta per aprire Distribuzione KPI & Filtro")
+      : S("page1_flap_close_tooltip", "Clicca sull'aletta per chiudere Distribuzione KPI & Filtro");
   }
   if (flapArrow) {
     flapArrow.textContent = collapsed ? "◀" : "▶";
   }
   if (flapText) {
-    flapText.textContent = collapsed ? "📊 Apri Distribuzione & Filtro KPI" : "📊 Chiudi Distribuzione & Filtro";
+    flapText.textContent = collapsed
+      ? S("page1_flap_open_label", "📊 Apri Distribuzione & Filtro KPI")
+      : S("page1_flap_close_label", "📊 Chiudi Distribuzione & Filtro");
   }
   if (!collapsed) {
     setTimeout(() => {
@@ -1720,19 +1773,19 @@ function renderQuadrantBubbleChart(data) {
       c.font = "bold 11.5px Inter, sans-serif";
       c.fillStyle = "#15803d";
       c.textAlign = "left";
-      c.fillText("🚀 PILASTRI VELOCI (Frequenti & Rapidi)", chartArea.left + 10, chartArea.top + 18);
+      c.fillText(S("page3_canvas_q_fast_pillars", "🚀 PILASTRI VELOCI (Frequenti & Rapidi)"), chartArea.left + 10, chartArea.top + 18);
 
       c.fillStyle = "#b91c1c";
       c.textAlign = "right";
-      c.fillText("🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)", chartArea.right - 10, chartArea.top + 18);
+      c.fillText(S("page3_canvas_q_critical_bottlenecks", "🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)"), chartArea.right - 10, chartArea.top + 18);
 
       c.fillStyle = "#0369a1";
       c.textAlign = "left";
-      c.fillText("💡 RAPIDI RARI (Nicchia)", chartArea.left + 10, chartArea.bottom - 10);
+      c.fillText(S("page3_canvas_q_fast_niche", "💡 RAPIDI RARI (Nicchia)"), chartArea.left + 10, chartArea.bottom - 10);
 
       c.fillStyle = "#a16207";
       c.textAlign = "right";
-      c.fillText("⚠️ ANOMALIE LENTE (Rari & Lenti)", chartArea.right - 10, chartArea.bottom - 10);
+      c.fillText(S("page3_canvas_q_slow_anomalies", "⚠️ ANOMALIE LENTE (Rari & Lenti)"), chartArea.right - 10, chartArea.bottom - 10);
 
       c.restore();
     },
@@ -1848,7 +1901,7 @@ function renderQuadrantBubbleChart(data) {
           max: axisMaxX,
           title: {
             display: true,
-            text: "Tempo di Completamento Medio (TC) ➔ Più a destra = Più lento",
+            text: S("page3_canvas_x_axis", "Tempo di Completamento Medio (TC) ➔ Più a destra = Più lento"),
             font: { size: 11.5, weight: "bold" },
           },
           ticks: { maxTicksLimit: 7, callback: (v) => formatTC(v) },
@@ -1857,7 +1910,7 @@ function renderQuadrantBubbleChart(data) {
         y: {
           title: {
             display: true,
-            text: "Supporto (S) ➔ Più in alto = Più frequente",
+            text: S("page3_canvas_y_axis", "Supporto (S) ➔ Più in alto = Più frequente"),
             font: { size: 11.5, weight: "bold" },
           },
           ticks: { precision: 0 },

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import os
 import shutil
 import tempfile
@@ -7,6 +8,8 @@ from pathlib import Path
 from typing import List, Optional
 
 from flask import Flask, jsonify, render_template, request
+
+import config.strings as app_strings_module
 
 from backend.analytics import (
     compare_behaviors,
@@ -81,7 +84,9 @@ def _parse_partition_params(store: DataStore):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    # Reload config/strings.py on page load so manual edits to scientific strings apply immediately on refresh
+    importlib.reload(app_strings_module)
+    return render_template("index.html", s=app_strings_module.STRINGS)
 
 
 @app.route("/api/meta", methods=["GET"])
