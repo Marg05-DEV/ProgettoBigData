@@ -264,13 +264,13 @@ def api_behavior_distribution():
     store = get_store()
     cfg_idx = int(request.args.get("cfg_idx", 0))
     try:
-        threshold_pct = float(request.args.get("threshold_pct", 20.0))
+        k_sigma = float(request.args.get("k_sigma", 1.0))
     except ValueError:
-        threshold_pct = 20.0
+        k_sigma = 1.0
     result = compute_behavior_centric_distribution(
         store=store,
         cfg_idx=cfg_idx,
-        threshold_pct=threshold_pct,
+        k_sigma=k_sigma,
     )
     return jsonify({"status": "ok", **result})
 
@@ -299,14 +299,14 @@ def api_behavior_visual_analysis():
     except ValueError:
         min_jaccard = 0.25
     try:
-        threshold_pct = float(request.args.get("threshold_pct", 20.0))
+        k_sigma = float(request.args.get("k_sigma", 1.0))
     except ValueError:
-        threshold_pct = 20.0
+        k_sigma = 1.0
     result = compute_behavior_network_and_quadrant(
         store=store,
         cfg_idx=cfg_idx,
         min_jaccard=min_jaccard,
-        threshold_pct=threshold_pct,
+        k_sigma=k_sigma,
     )
     return jsonify(result)
 

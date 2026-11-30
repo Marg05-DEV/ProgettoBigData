@@ -28,7 +28,7 @@ const state = {
 
   // Page 1 collapsible filter panel & KPI-range distribution
   page1FilterCollapsed: false,
-  behThresholdPct: 20,
+  behKSigma: 1.0,
   activeBehZones: ["low", "mid", "high"],
   behDistData: null,
 
@@ -53,7 +53,7 @@ const state = {
   focalMode: "top", // 'top' | 'flop'
   visZonesFilter: ["low", "mid", "high"],
   visualData: null,
-  visualDataThreshold: null,
+  visualDataKSigma: null,
   netCompareMode: false,
   netCompareSelected: [],
 
@@ -517,17 +517,16 @@ function renderAbstractionModalContent() {
 // PAGE 1: KPI-RANGE BEHAVIOR DISTRIBUTION CHART & 3 COHORT CARDS
 // ============================================================================
 async function loadBehaviorDistributionAndList() {
-  const url = `/api/behavior-distribution?cfg_idx=${state.cfgIdx}&threshold_pct=${state.behThresholdPct}`;
+  const url = `/api/behavior-distribution?cfg_idx=${state.cfgIdx}&k_sigma=${state.behKSigma}`;
   const res = await fetch(url);
   const data = await res.json();
   if (data.status !== "ok") return;
 
   state.behDistData = data;
 
-  const half = (data.threshold_pct / 2).toFixed(1).replace(/\.0$/, "");
-  const mid = (100 - data.threshold_pct).toFixed(1).replace(/\.0$/, "");
+  const kStr = Number(data.k_sigma).toFixed(1);
   document.getElementById("beh-tail-hint").textContent =
-    `(${half}% range TC Veloci | ${mid}% Medi | ${half}% range TC Lenti — TC medio log: ${formatTC(data.global_pe_tc_mean)})`;
+    `Fascia Medi: μ ± ${kStr}σ [${formatTC(data.low_cut)} - ${formatTC(data.high_cut)}] · σ = ${formatTC(data.std)} · TC medio log: ${formatTC(data.global_pe_tc_mean)}`;
 
   ["low", "mid", "high"].forEach((zk) => {
     const z = data.zones[zk] || { count: 0, pct: 0, avg_tc: 0, avg_support: 0 };
@@ -588,11 +587,18 @@ function renderBehaviorDistributionChart(data) {
       };
 
       const lines = [
-        { val: data.low_cut, color: "#16a34a", lbl: S("page1_chart_cut_low", "Veloci"), yOff: 12 },
-        { val: data.mean, color: "#0f172a", lbl: S("page1_chart_cut_mean", "TC Medio"), yOff: 24 },
-        { val: data.high_cut, color: "#dc2626", lbl: S("page1_chart_cut_high", "Lenti"), yOff: 12 },
+        { val: data.low_cut, color: "#16a34a", lbl: `${S("page1_chart_cut_low", "Veloci")} (-${Number(data.k_sigma).toFixed(1)}σ)`, yOff: 12 },
+        { val: data.mean, color: "#0f172a", lbl: S("page1_chart_cut_mean", "TC Medio"), yOff: 25 },
+        { val: data.high_cut, color: "#dc2626", lbl: `${S("page1_chart_cut_high", "Lenti")} (+${Number(data.k_sigma).toFixed(1)}σ)`, yOff: 12 },
       ];
+
+      const xLow = getX(data.low_cut);
+      const xHigh = getX(data.high_cut);
+      const tooClose = (xHigh - xLow) < 85; // evita sovrapposizione etichette per k piccoli
+
       lines.forEach((ln) => {
+        // Disegna la linea solo se ricade dentro l'intervallo visibile del grafico
+        if (ln.val < vMin || ln.val > vMax) return;
         const x = getX(ln.val);
         c.save();
         c.beginPath();
@@ -602,10 +608,19 @@ function renderBehaviorDistributionChart(data) {
         c.moveTo(x, chartArea.top);
         c.lineTo(x, chartArea.bottom);
         c.stroke();
+
         c.fillStyle = ln.color;
         c.font = "bold 10px Inter, sans-serif";
-        c.textAlign = "center";
-        c.fillText(ln.lbl, x, chartArea.top + ln.yOff);
+        if (tooClose && ln.lbl.startsWith(S("page1_chart_cut_low", "Veloci"))) {
+          c.textAlign = "right";
+          c.fillText(ln.lbl, x - 4, chartArea.top + ln.yOff);
+        } else if (tooClose && ln.lbl.startsWith(S("page1_chart_cut_high", "Lenti"))) {
+          c.textAlign = "left";
+          c.fillText(ln.lbl, x + 4, chartArea.top + ln.yOff);
+        } else {
+          c.textAlign = "center";
+          c.fillText(ln.lbl, x, chartArea.top + ln.yOff);
+        }
         c.restore();
       });
     },
@@ -1415,13 +1430,13 @@ function closeCompareModal() {
 // PAGE 3: VISUAL BEHAVIOR ANALYSIS (Focal Ego-Network Top/Flop + Uniform Bubbles)
 // ============================================================================
 async function loadVisualBehaviorAnalysis() {
-  const url = `/api/behavior-visual-analysis?cfg_idx=${state.cfgIdx}&min_jaccard=${state.minJaccard}&threshold_pct=${state.behThresholdPct}`;
+  const url = `/api/behavior-visual-analysis?cfg_idx=${state.cfgIdx}&min_jaccard=${state.minJaccard}&k_sigma=${state.behKSigma}`;
   const res = await fetch(url);
   const data = await res.json();
   if (data.status !== "ok") return;
 
   state.visualData = data;
-  state.visualDataThreshold = state.behThresholdPct;
+  state.visualDataKSigma = state.behKSigma;
 
   const behs = data.behaviors || [];
   if (state.focalBehaviorIdx === null || !behs.some((b) => b.behavior_idx === state.focalBehaviorIdx)) {
@@ -1934,7 +1949,7 @@ function switchTab(tabId, recordHistory = true) {
   });
 
   if (tabId === "tab-visual") {
-    if (!state.visualData || state.visualDataThreshold !== state.behThresholdPct) {
+    if (!state.visualData || state.visualDataKSigma !== state.behKSigma) {
       loadVisualBehaviorAnalysis();
     } else {
       setTimeout(() => {
@@ -1989,9 +2004,9 @@ function bindEvents() {
   const threshSlider = document.getElementById("input-beh-threshold");
   const threshVal = document.getElementById("beh-threshold-val");
   threshSlider?.addEventListener("input", (e) => {
-    const val = Math.max(1, Math.min(99, Number(e.target.value) || 20));
-    if (threshVal) threshVal.textContent = `${val}%`;
-    state.behThresholdPct = val;
+    const val = Math.max(0.1, Math.min(2.5, Number(e.target.value) || 1.0));
+    if (threshVal) threshVal.textContent = `${val.toFixed(1)}σ`;
+    state.behKSigma = val;
     clearTimeout(threshTimer);
     threshTimer = setTimeout(() => {
       loadBehaviorDistributionAndList();
