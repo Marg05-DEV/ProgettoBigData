@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=23" />
+  <link rel="stylesheet" href="/static/style.css?v=24" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -38,10 +38,11 @@
     </nav>
 
     <div class="global-controls">
-      <div class="control-item">
+      <div class="control-item topbar-cfg-group">
         <button class="btn btn-cfg-trigger" id="btn-open-abstraction-modal" title="{{ s.topbar_cfg_btn_tooltip }}">
           🎛️ <span id="topbar-cfg-label">γ #0 (...)</span>
         </button>
+        <div id="topbar-cfg-chips" class="topbar-cfg-chips" title="{{ s.topbar_cfg_btn_tooltip }}"></div>
       </div>
       <div class="control-item">
         <label for="select-unit-fmt">{{ s.topbar_unit_label | safe }}</label>
@@ -548,6 +549,6 @@
     window.STRINGS = {{ s | tojson }};
     const STRINGS = window.STRINGS;
   </script>
-  <script src="/static/app.js?v=23"></script>
+  <script src="/static/app.js?v=24"></script>
 </body>
 </html>

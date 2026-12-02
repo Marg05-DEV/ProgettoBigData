@@ -221,12 +221,28 @@ async function loadMetadata() {
 function updateTopbarCfgLabel() {
   const lblEl = document.getElementById("topbar-cfg-label");
   const btnEl = document.getElementById("btn-open-abstraction-modal");
+  const chipsEl = document.getElementById("topbar-cfg-chips");
   if (!state.meta || !lblEl) return;
   const c = state.meta.configurations[state.cfgIdx];
   if (!c) return;
   lblEl.textContent = `γ #${c.cfg_idx} (${c.cfg.join(",")}) · ${c.n_behaviors} Beh`;
   if (btnEl) {
     btnEl.title = `Configurazione attiva: ${c.label} — Clicca per aprire l'albero delle astrazioni`;
+  }
+  if (chipsEl) {
+    const types = state.meta.types || [];
+    const levelNames = state.meta.level_names || {};
+    chipsEl.innerHTML = types
+      .map((t, i) => {
+        const pal = getObjectColor(t);
+        const lvIdx = c.cfg[i];
+        const lvName = (levelNames[t] && levelNames[t][lvIdx]) || `lv${lvIdx}`;
+        return `<span class="obj-color-chip obj-color-chip-sm" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
+          <span class="obj-color-dot" style="background:${pal.border};"></span><strong>${t}</strong> : ${lvName}
+        </span>`;
+      })
+      .join("");
+    chipsEl.title = `Configurazione attiva: ${c.label} — Clicca per cambiare astrazione`;
   }
 }
 
@@ -1968,6 +1984,7 @@ function bindEvents() {
 
   // Abstraction Tree Modal triggers
   document.getElementById("btn-open-abstraction-modal")?.addEventListener("click", openAbstractionModal);
+  document.getElementById("topbar-cfg-chips")?.addEventListener("click", openAbstractionModal);
   document.getElementById("btn-close-abstraction-modal")?.addEventListener("click", closeAbstractionModal);
   document.getElementById("abstraction-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "abstraction-modal") closeAbstractionModal();
