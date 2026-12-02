@@ -124,8 +124,8 @@
               <div class="header-actions">
                 <div class="slider-control-group">
                   <label for="input-beh-threshold">{{ s.page1_threshold_label | safe }}</label>
-                  <input type="range" id="input-beh-threshold" class="range-slider" min="1" max="99" step="1" value="20" />
-                  <span id="beh-threshold-val" class="slider-val-badge">20%</span>
+                  <input type="range" id="input-beh-threshold" class="range-slider" min="0.1" max="2.5" step="0.1" value="1.0" />
+                  <span id="beh-threshold-val" class="slider-val-badge">1.0σ</span>
                 </div>
               </div>
             </div>
@@ -136,7 +136,7 @@
               </div>
 
               <div class="hint-text" id="beh-tail-hint" style="text-align:center;margin:4px 0 8px 0;">
-                (10% range TC Veloci | 80% Medi | 10% range TC Lenti)
+                Fascia centrale: μ ± 1.0σ
               </div>
 
               <div class="beh-zones-col">

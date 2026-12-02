@@ -792,7 +792,7 @@ def compare_behaviors(
 def compute_behavior_centric_distribution(
     store: DataStore,
     cfg_idx: int,
-    threshold_pct: float = 20.0,
+    k_sigma: float = 1.0,
 ) -> Dict[str, Any]:
     """
     Computes the Behavior-Centric Distribution wrt Completion Time (TC) and Support (S).
@@ -847,7 +847,7 @@ def compute_behavior_centric_distribution(
         return {
             "cfg_idx": cfg_idx,
             "n_behaviors": 0,
-            "threshold_pct": threshold_pct,
+            "k_sigma": clamped_k,
             "low_cut": 0.0,
             "high_cut": 0.0,
             "mean": 0.0,
@@ -864,26 +864,26 @@ def compute_behavior_centric_distribution(
 
     beh_tcs = sorted(b["TC"] for b in behavior_points)
     b_mean, b_std = _mean_std(beh_tcs)
-    clamped_pct = max(1.0, min(99.0, float(threshold_pct)))
+    clamped_k = max(0.1, min(2.5, round(float(k_sigma), 2)))
     v_min, v_max = beh_tcs[0], beh_tcs[-1]
     span = (v_max - v_min) if v_max > v_min else 0.0
-    tail_frac = (clamped_pct / 100.0) / 2.0
-    low_cut = v_min + tail_frac * span
-    high_cut = v_max - tail_frac * span
+
+    low_cut = b_mean - clamped_k * b_std
+    high_cut = b_mean + clamped_k * b_std
 
     z_Groups: Dict[str, List[Dict[str, Any]]] = {"low": [], "mid": [], "high": []}
     for b in behavior_points:
-        if span > 0 and b["TC"] < low_cut:
+        if b_std > 0 and b["TC"] < low_cut:
             b["zone"] = "low"
             z_Groups["low"].append(b)
-        elif span > 0 and b["TC"] > high_cut:
+        elif b_std > 0 and b["TC"] > high_cut:
             b["zone"] = "high"
             z_Groups["high"].append(b)
         else:
             b["zone"] = "mid"
             z_Groups["mid"].append(b)
 
-    # Build histogram bins of Behaviors across their Mean TC (weighted by count & total support)
+    # Build histogram bins of Behaviors across their Mean TC
     n_bins = min(24, max(10, n_behaviors // 3))
     hist_span = span if span > 0 else 1.0
     bin_width = hist_span / n_bins
@@ -897,7 +897,7 @@ def compute_behavior_centric_distribution(
             gauss_y = (n_behaviors * bin_width) * (1.0 / (b_std * math.sqrt(2.0 * math.pi))) * math.exp(-0.5 * z * z)
         else:
             gauss_y = 0.0
-        z_tag = "low" if (span > 0 and b_center < low_cut) else ("high" if (span > 0 and b_center > high_cut) else "mid")
+        z_tag = "low" if (b_std > 0 and b_center < low_cut) else ("high" if (b_std > 0 and b_center > high_cut) else "mid")
         bins.append({
             "bin_idx": bi,
             "start": round(b_start, 2),
@@ -931,7 +931,7 @@ def compute_behavior_centric_distribution(
         "cfg_idx": cfg_idx,
         "cfg_label": cfg_label,
         "n_behaviors": n_behaviors,
-        "threshold_pct": clamped_pct,
+        "k_sigma": clamped_k,
         "low_cut": round(low_cut, 2),
         "high_cut": round(high_cut, 2),
         "mean": round(b_mean, 2),
@@ -953,7 +953,7 @@ def compute_behavior_network_and_quadrant(
     store: DataStore,
     cfg_idx: int,
     min_jaccard: float = 0.25,
-    threshold_pct: float = 20.0,
+    k_sigma: float = 1.0,
 ) -> Dict[str, Any]:
     """
     Computes the data for the 2 Purely Visual Behavior Analyses:
@@ -962,7 +962,7 @@ def compute_behavior_network_and_quadrant(
     2. 4-Quadrant Bubble Map (X = Mean TC, Y = Support S, Bubble Radius = Support / Impact,
        divided by mean TC and mean Support into 4 visual strategic quadrants).
     """
-    bdist = compute_behavior_centric_distribution(store, cfg_idx, threshold_pct=threshold_pct)
+    bdist = compute_behavior_centric_distribution(store, cfg_idx, k_sigma=k_sigma)
     behaviors = bdist["behaviors"]
     n_behaviors = len(behaviors)
 

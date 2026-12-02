@@ -70,11 +70,12 @@ STRINGS: Dict[str, str] = {
     "page1_dist_title": "Distribuzione Behaviors per TC",
     "page1_dist_info_aria": "Informazioni Distribuzione Behaviors",
     "page1_dist_info_tooltip": (
-        "Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) in base all'intervallo di valore "
-        "del KPI <strong>TC</strong> (da min a max): la soglia percentuale viene divisa equamente "
-        "sulle due code dell'intervallo. Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors."
+        "Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) attorno alla media aritmetica "
+        "<strong>&mu;</strong> dei loro TC medi, usando multipli della deviazione standard "
+        "<strong>&sigma;</strong> (<code>&mu; &plusmn; k&middot;&sigma;</code>). "
+        "Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors."
     ),
-    "page1_threshold_label": "Soglia code:",
+    "page1_threshold_label": "Ampiezza fascia (k·σ):",
     "page1_zone1_badge": "🟢 Zona 1 — Veloci (TC Sotto Media)",
     "page1_zone2_badge": "🟡 Zona 2 — Standard (TC In Media)",
     "page1_zone3_badge": "🔴 Zona 3 — Lenti / Colli di Bottiglia",
