@@ -883,10 +883,16 @@ def compute_behavior_centric_distribution(
             b["zone"] = "mid"
             z_Groups["mid"].append(b)
 
-    # Build histogram bins of Behaviors across their Mean TC
+    # Build histogram bins of Behaviors across their Mean TC + non-parametric KDE curve
     n_bins = min(24, max(10, n_behaviors // 3))
     hist_span = span if span > 0 else 1.0
     bin_width = hist_span / n_bins
+    # Silverman's rule of thumb bandwidth (with smooth lower floor for small/clustered counts)
+    if n_behaviors >= 2 and b_std > 0:
+        kde_bw = max(1.06 * b_std * (n_behaviors ** -0.2), hist_span / 18.0)
+    else:
+        kde_bw = hist_span / 10.0
+
     bins = []
     for bi in range(n_bins):
         b_start = v_min + bi * bin_width
@@ -897,6 +903,15 @@ def compute_behavior_centric_distribution(
             gauss_y = (n_behaviors * bin_width) * (1.0 / (b_std * math.sqrt(2.0 * math.pi))) * math.exp(-0.5 * z * z)
         else:
             gauss_y = 0.0
+
+        # Non-parametric Kernel Density Estimation (Gaussian kernel) scaled to expected count per bin
+        if kde_bw > 0 and n_behaviors > 0:
+            kde_sum = sum(math.exp(-0.5 * ((b_center - tc_val) / kde_bw) ** 2) for tc_val in beh_tcs)
+            kde_pdf = kde_sum / (n_behaviors * kde_bw * math.sqrt(2.0 * math.pi))
+            kde_y = (n_behaviors * bin_width) * kde_pdf
+        else:
+            kde_y = 0.0
+
         z_tag = "low" if (b_std > 0 and b_center < low_cut) else ("high" if (b_std > 0 and b_center > high_cut) else "mid")
         bins.append({
             "bin_idx": bi,
@@ -907,6 +922,7 @@ def compute_behavior_centric_distribution(
             "support_sum": 0,
             "behavior_ids": [],
             "gaussian": round(gauss_y, 2),
+            "kde": round(kde_y, 2),
             "zone": z_tag,
         })
 

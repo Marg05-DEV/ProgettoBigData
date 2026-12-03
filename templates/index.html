@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=24" />
+  <link rel="stylesheet" href="/static/style.css?v=25" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -24,16 +24,13 @@
       </div>
     </div>
 
-    <!-- HORIZONTAL TABS (3 main views, synced with Browser History Back/Forward) -->
+    <!-- HORIZONTAL TABS (2 main views, synced with Browser History Back/Forward) -->
     <nav class="main-tabs-nav">
-      <button class="main-tab-btn active" data-tab="tab-page1">
+      <button class="main-tab-btn active" data-tab="tab-behaviors">
         {{ s.nav_tab1_label | safe }}
       </button>
-      <button class="main-tab-btn" data-tab="tab-behaviors">
-        {{ s.nav_tab2_label | safe }}
-      </button>
       <button class="main-tab-btn" data-tab="tab-visual">
-        {{ s.nav_tab3_label | safe }}
+        {{ s.nav_tab2_label | safe }}
       </button>
     </nav>
 
@@ -58,42 +55,89 @@
   <main class="main-container">
 
     <!-- =====================================================================
-         PAGINA 1: SITUATION TABLE (LEFT) & RIGHT-EDGE FLAP / FILTER DRAWER (RIGHT)
+         PAGINA 1: LISTA BEHAVIORS (LEFT) & DISTRIBUZIONE / FILTRO KDE (RIGHT)
          ===================================================================== -->
-    <section id="tab-page1" class="tab-view">
+    <section id="tab-behaviors" class="tab-view">
       <div class="page1-split-grid" id="page1-split-grid">
 
-        <!-- LEFT: SITUATION TABLE (Sticky PE on left, scrollable B1..BN in middle, sticky TC & S on right) -->
+        <!-- LEFT: BEHAVIORS LIST TABLE (Compact: ID + Zone Badge + KPIs) -->
         <div class="panel-card page1-table-card">
           <div class="card-header">
             <div class="title-with-info">
-              <h2 class="card-title">{{ s.page1_table_title | safe }}</h2>
+              <h2 class="card-title">{{ s.page2_title | safe }}</h2>
               <span class="info-tip-wrap">
-                <button type="button" class="info-btn" aria-label="{{ s.page1_table_info_aria }}">ⓘ</button>
+                <button type="button" class="info-btn" aria-label="{{ s.page2_info_aria }}">ⓘ</button>
                 <span class="info-tip-popover">
-                  {{ s.page1_table_info_tooltip | safe }}
+                  {{ s.page2_info_tooltip | safe }}
                 </span>
               </span>
             </div>
             <div class="header-actions">
-              <input type="text" id="pe-search" class="input-sm" placeholder="{{ s.page1_pe_search_placeholder }}" style="width:180px;" />
+              <div id="active-zones-pills-bar" style="display:flex;gap:6px;margin-right:4px;"></div>
+              <input type="text" id="beh-search" class="input-sm" placeholder="{{ s.page2_search_placeholder }}" style="width:145px;" />
+              <button class="btn btn-accent btn-sm" id="btn-open-compare" disabled>
+                {{ s.page2_btn_compare_prefix | safe }} (<span id="compare-count">0</span>/2)
+              </button>
             </div>
           </div>
 
-          <div class="situation-table-wrapper page1-sit-height">
-            <table class="data-table situation-table" id="situation-table">
-              <thead id="situation-thead"></thead>
-              <tbody id="situation-tbody"></tbody>
+          <div class="behaviors-table-wrapper page1-beh-height">
+            <table class="data-table behaviors-table" id="behaviors-table">
+              <thead>
+                <tr>
+                  <th style="width:38px;text-align:center;">✓</th>
+                  <th class="sortable-th" data-sort="id" style="width:155px;">
+                    {{ s.page2_col_id | safe }} <span class="sort-arrow" data-col="id"></span>
+                  </th>
+                  <th class="sortable-th" data-sort="S" style="width:140px;">
+                    <span class="th-label-wrap">
+                      <span>{{ s.kpi_s_symbol | safe }} <span class="sort-arrow" data-col="S">▼</span></span>
+                      <span class="info-tip-wrap info-tip-left">
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <span class="info-tip-popover">
+                          {{ s.kpi_s_tooltip | safe }}
+                        </span>
+                      </span>
+                    </span>
+                  </th>
+                  <th class="sortable-th" data-sort="TC" style="width:105px;">
+                    <span class="th-label-wrap">
+                      <span>{{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="TC"></span></span>
+                      <span class="info-tip-wrap info-tip-left">
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <span class="info-tip-popover">
+                          {{ s.kpi_tc_tooltip | safe }}
+                        </span>
+                      </span>
+                    </span>
+                  </th>
+                  <th class="sortable-th" data-sort="TC_comp" style="width:105px;">
+                    <span class="th-label-wrap">
+                      <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> <span class="sort-arrow" data-col="TC_comp"></span></span>
+                      <span class="info-tip-wrap info-tip-left">
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <span class="info-tip-popover">
+                          {{ s.kpi_tc_comp_tooltip | safe }}
+                        </span>
+                      </span>
+                    </span>
+                  </th>
+                  <th class="sortable-th" data-sort="improvement" style="width:170px;">
+                    <span class="th-label-wrap">
+                      <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="improvement"></span></span>
+                      <span class="info-tip-wrap info-tip-left">
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <span class="info-tip-popover">
+                          {{ s.kpi_impact_tooltip | safe }}
+                        </span>
+                      </span>
+                    </span>
+                  </th>
+                  <th style="width:105px;text-align:center;">{{ s.page2_col_graph | safe }}</th>
+                </tr>
+              </thead>
+              <tbody id="behaviors-tbody"></tbody>
             </table>
-          </div>
-
-          <div class="card-footer">
-            <div id="pe-pagination-info">Mostrando 0 - 0 di 0 PE</div>
-            <div class="pagination-controls">
-              <button class="btn btn-sm" id="pe-prev-page">{{ s.page1_btn_prev | safe }}</button>
-              <span id="pe-page-label" class="page-indicator">Pag. 1</span>
-              <button class="btn btn-sm" id="pe-next-page">{{ s.page1_btn_next | safe }}</button>
-            </div>
           </div>
         </div>
 
@@ -175,101 +219,12 @@
 
                 <div class="bzc-actions" style="margin-top:6px;">
                   <button class="btn btn-xs" id="btn-reset-beh-zones">{{ s.page1_btn_select_all_zones | safe }}</button>
-                  <button class="btn btn-primary" id="btn-goto-behaviors-list">
-                    {{ s.page1_btn_goto_behaviors | safe }}
-                  </button>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-      </div>
-    </section>
-
-    <!-- =====================================================================
-         PAGINA 2: LISTA BEHAVIORS (Sorting in table headers + Comparison Pop-up)
-         ===================================================================== -->
-    <section id="tab-behaviors" class="tab-view hidden">
-      <div class="panel-card">
-        <div class="card-header">
-          <div class="title-with-info">
-            <h2 class="card-title">{{ s.page2_title | safe }}</h2>
-            <span class="info-tip-wrap">
-              <button type="button" class="info-btn" aria-label="{{ s.page2_info_aria }}">ⓘ</button>
-              <span class="info-tip-popover">
-                {{ s.page2_info_tooltip | safe }}
-              </span>
-            </span>
-          </div>
-          <div class="header-actions">
-            <div id="active-zones-pills-bar" style="display:flex;gap:6px;margin-right:8px;"></div>
-            <input type="text" id="beh-search" class="input-sm" placeholder="{{ s.page2_search_placeholder }}" style="width:170px;" />
-            <button class="btn btn-accent btn-sm" id="btn-open-compare" disabled>
-              {{ s.page2_btn_compare_prefix | safe }} (<span id="compare-count">0</span>/2)
-            </button>
-          </div>
-        </div>
-
-        <div class="behaviors-table-wrapper" style="max-height: 650px;">
-          <table class="data-table behaviors-table" id="behaviors-table">
-            <thead>
-              <tr>
-                <th style="width:42px;text-align:center;">✓</th>
-                <th class="sortable-th" data-sort="id" style="width:78px;">
-                  {{ s.page2_col_id | safe }} <span class="sort-arrow" data-col="id"></span>
-                </th>
-                <th>{{ s.page2_col_sequence_objects | safe }}</th>
-                <th class="sortable-th" data-sort="S" style="width:165px;">
-                  <span class="th-label-wrap">
-                    <span>{{ s.kpi_s_symbol | safe }} <span class="sort-arrow" data-col="S">▼</span></span>
-                    <span class="info-tip-wrap info-tip-left">
-                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
-                      <span class="info-tip-popover">
-                        {{ s.kpi_s_tooltip | safe }}
-                      </span>
-                    </span>
-                  </span>
-                </th>
-                <th class="sortable-th" data-sort="TC" style="width:130px;">
-                  <span class="th-label-wrap">
-                    <span>{{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="TC"></span></span>
-                    <span class="info-tip-wrap info-tip-left">
-                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
-                      <span class="info-tip-popover">
-                        {{ s.kpi_tc_tooltip | safe }}
-                      </span>
-                    </span>
-                  </span>
-                </th>
-                <th class="sortable-th" data-sort="TC_comp" style="width:130px;">
-                  <span class="th-label-wrap">
-                    <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> <span class="sort-arrow" data-col="TC_comp"></span></span>
-                    <span class="info-tip-wrap info-tip-left">
-                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
-                      <span class="info-tip-popover">
-                        {{ s.kpi_tc_comp_tooltip | safe }}
-                      </span>
-                    </span>
-                  </span>
-                </th>
-                <th class="sortable-th" data-sort="improvement" style="width:190px;">
-                  <span class="th-label-wrap">
-                    <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="improvement"></span></span>
-                    <span class="info-tip-wrap info-tip-left">
-                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
-                      <span class="info-tip-popover">
-                        {{ s.kpi_impact_tooltip | safe }}
-                      </span>
-                    </span>
-                  </span>
-                </th>
-                <th style="width:110px;text-align:center;">{{ s.page2_col_graph | safe }}</th>
-              </tr>
-            </thead>
-            <tbody id="behaviors-tbody"></tbody>
-          </table>
-        </div>
       </div>
     </section>
 
@@ -549,6 +504,6 @@
     window.STRINGS = {{ s | tojson }};
     const STRINGS = window.STRINGS;
   </script>
-  <script src="/static/app.js?v=24"></script>
+  <script src="/static/app.js?v=25"></script>
 </body>
 </html>

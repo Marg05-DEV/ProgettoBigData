@@ -25,10 +25,10 @@ STRINGS: Dict[str, str] = {
     "brand_title": "OCPM Behavior Analytics",
     "brand_subtitle_loading": "Caricamento dataset in corso...",
 
-    # Tab di navigazione (3 viste principali)
-    "nav_tab1_label": "📊 1. Situation Table &amp; Grafico",
-    "nav_tab2_label": "📋 2. Lista Behaviors",
-    "nav_tab3_label": "🕸️ 3. Mappa Visiva &amp; Relazioni Behaviors",
+    # Tab di navigazione (2 viste principali)
+    "nav_tab1_label": "📋 1. Lista Behaviors &amp; Distribuzione",
+    "nav_tab2_label": "🕸️ 2. Mappa Visiva &amp; Relazioni Behaviors",
+    "nav_tab3_label": "🕸️ 2. Mappa Visiva &amp; Relazioni Behaviors",
 
     # Controlli globali a destra nella topbar
     "topbar_cfg_btn_tooltip": "Apri albero delle configurazioni di astrazione (γ)",
@@ -73,7 +73,7 @@ STRINGS: Dict[str, str] = {
         "Partiziona i Behaviors in 3 fasce (Veloci, Medi, Lenti) attorno alla media aritmetica "
         "<strong>&mu;</strong> dei loro TC medi, usando multipli della deviazione standard "
         "<strong>&sigma;</strong> (<code>&mu; &plusmn; k&middot;&sigma;</code>). "
-        "Clicca su una barra o sulle card per filtrare e aprire la Lista Behaviors."
+        "Clicca su una barra o sulle card per filtrare la Lista Behaviors a fianco."
     ),
     "page1_threshold_label": "Ampiezza fascia (k·σ):",
     "page1_zone1_badge": "🟢 Zona 1 — Veloci (TC Sotto Media)",
@@ -85,7 +85,7 @@ STRINGS: Dict[str, str] = {
     "page1_btn_goto_behaviors": "📋 Vedi Lista Behaviors Filtrati ➔",
 
     # Etichette grafico Chart.js di Pagina 1 (usate in app.js)
-    "page1_chart_density_label": "Curva di Densità Behaviors",
+    "page1_chart_density_label": "Curva KDE (Densità Reale)",
     "page1_chart_bars_label": "N° Behaviors (clicca per filtrare)",
     "page1_chart_x_axis": "Tempo di Completamento Medio del Behavior (TC)",
     "page1_chart_y_axis": "N° Behaviors",
@@ -94,18 +94,18 @@ STRINGS: Dict[str, str] = {
     "page1_chart_cut_high": "Lenti",
 
     # =========================================================================
-    # 2. PAGINA 2: LISTA DEI BEHAVIORS ESTRATTI & DEFINIZIONI KPI
+    # 2. LISTA DEI BEHAVIORS ESTRATTI & DEFINIZIONI KPI
     # =========================================================================
     "page2_title": "📋 Lista dei Behaviors Estratti",
     "page2_info_aria": "Informazioni Lista Behaviors",
     "page2_info_tooltip": (
-        "Clicca su qualsiasi riga per aprire il Pop-up con il Grafo UML e i KPI del Behavior. "
+        "Clicca su qualsiasi riga per aprire il Pop-up con il Grafo UML, gli oggetti coinvolti e i KPI del Behavior. "
         "Puoi ordinare cliccando direttamente sulle intestazioni delle colonne, oppure spuntare fino a "
         "<strong>2 Behaviors</strong> per confrontarli fianco a fianco in una finestra dedicata."
     ),
-    "page2_search_placeholder": "Cerca attività o ID...",
+    "page2_search_placeholder": "Cerca ID o attività...",
     "page2_btn_compare_prefix": "⚖️ Confronta",
-    "page2_col_id": "ID",
+    "page2_col_id": "Behavior",
     "page2_col_sequence_objects": "Sequenza Attività &amp; Oggetti Coinvolti",
     "page2_col_graph": "Grafo",
     "page2_btn_view_graph": "🔍 Vedi Grafo",

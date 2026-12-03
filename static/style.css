@@ -426,8 +426,10 @@ body {
   }
 }
 
-.page1-sit-height {
-  max-height: 550px !important;
+.page1-sit-height,
+.page1-beh-height {
+  max-height: 600px !important;
+  flex: 1;
 }
 
 .page1-chart-body {

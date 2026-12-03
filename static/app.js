@@ -23,7 +23,7 @@ const state = {
   meta: null,
   cfgIdx: 0,
   unitFmt: "pretty", // 'pretty' | 'raw'
-  activeTab: "tab-page1",
+  activeTab: "tab-behaviors",
   popupBehaviorIdx: null,
 
   // Page 1 collapsible filter panel & KPI-range distribution
@@ -193,7 +193,7 @@ async function initApp() {
       restoreFromHistoryState(e.state);
     } else {
       closeBehaviorPopup(false);
-      switchTab("tab-page1", false);
+      switchTab("tab-behaviors", false);
     }
   });
 }
@@ -248,10 +248,8 @@ function updateTopbarCfgLabel() {
 
 async function refreshAll(recordHistory = false) {
   updateTopbarCfgLabel();
-  await Promise.all([
-    loadBehaviorDistributionAndList(),
-    loadSituationTable(),
-  ]);
+  state.visualData = null;
+  await loadBehaviorDistributionAndList();
   if (state.activeTab === "tab-visual") {
     await loadVisualBehaviorAnalysis();
   }
@@ -553,13 +551,6 @@ async function loadBehaviorDistributionAndList() {
 
   renderBehaviorDistributionChart(data);
   renderBehaviorsTable();
-
-  // Keep Page 3 synchronized with updated threshold/zones if open or previously loaded
-  if (state.activeTab === "tab-visual") {
-    await loadVisualBehaviorAnalysis();
-  } else {
-    state.visualData = null;
-  }
 }
 
 function renderBehaviorDistributionChart(data) {
@@ -570,7 +561,7 @@ function renderBehaviorDistributionChart(data) {
 
   const labels = bins.map((b) => formatTC(b.center));
   const counts = bins.map((b) => b.behavior_count);
-  const gauss = bins.map((b) => b.gaussian);
+  const densityCurve = bins.map((b) => (b.kde !== undefined ? b.kde : b.gaussian));
 
   const bgColors = bins.map((b) => {
     const active = state.activeBehZones.includes(b.zone);
@@ -651,10 +642,10 @@ function renderBehaviorDistributionChart(data) {
       datasets: [
         {
           type: "line",
-          label: S("page1_chart_density_label", "Curva di Densità Behaviors"),
-          data: gauss,
+          label: S("page1_chart_density_label", "Curva KDE (Densità Reale)"),
+          data: densityCurve,
           borderColor: "#0f172a",
-          borderWidth: 2,
+          borderWidth: 2.2,
           pointRadius: 0,
           tension: 0.4,
           order: 1,
@@ -687,7 +678,7 @@ function renderBehaviorDistributionChart(data) {
           });
           renderBehaviorDistributionChart(state.behDistData);
           renderBehaviorsTable();
-          switchTab("tab-behaviors", true);
+          pushAppHistory();
         }
       },
       plugins: {
@@ -943,7 +934,7 @@ function renderBehaviorsTable() {
   });
 
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:22px;">Nessun Behavior corrisponde ai filtri selezionati.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;">Nessun Behavior corrisponde ai filtri selezionati.</td></tr>`;
     return;
   }
 
@@ -993,10 +984,11 @@ function renderBehaviorsTable() {
             disableChk ? 'disabled title="Puoi confrontare massimo 2 Behaviors alla volta"' : ""
           } />
         </td>
-        <td><span class="beh-id-badge">${b.id}</span></td>
         <td>
-          <div style="font-weight:700;color:var(--text-main);">${b.short_flow}</div>
-          <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">${zBadge} ${objs}</div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="beh-id-badge">${b.id}</span>
+            ${zBadge}
+          </div>
         </td>
         <td>
           <div class="supp-bar-wrap">
@@ -1062,7 +1054,6 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   modal.classList.remove("hidden");
 
   renderBehaviorsTable();
-  loadSituationTable();
 
   const res = await fetch(`/api/phase3/behavior/${state.cfgIdx}/${behaviorIdx}?kpi=TC&threshold_pct=5`);
   if (!res.ok) return;
@@ -1446,13 +1437,14 @@ function closeCompareModal() {
 // PAGE 3: VISUAL BEHAVIOR ANALYSIS (Focal Ego-Network Top/Flop + Uniform Bubbles)
 // ============================================================================
 async function loadVisualBehaviorAnalysis() {
-  const url = `/api/behavior-visual-analysis?cfg_idx=${state.cfgIdx}&min_jaccard=${state.minJaccard}&k_sigma=${state.behKSigma}`;
+  // Tab 2 (Mappa Visiva & Relazioni) è indipendente dal filtro/slider della Tab 1: usa sempre la fascia standard k_sigma=1.0
+  const url = `/api/behavior-visual-analysis?cfg_idx=${state.cfgIdx}&min_jaccard=${state.minJaccard}&k_sigma=1.0`;
   const res = await fetch(url);
   const data = await res.json();
   if (data.status !== "ok") return;
 
   state.visualData = data;
-  state.visualDataKSigma = state.behKSigma;
+  state.visualDataKSigma = 1.0;
 
   const behs = data.behaviors || [];
   if (state.focalBehaviorIdx === null || !behs.some((b) => b.behavior_idx === state.focalBehaviorIdx)) {
@@ -1960,12 +1952,12 @@ function switchTab(tabId, recordHistory = true) {
   document.querySelectorAll(".main-tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tabId);
   });
-  ["tab-page1", "tab-behaviors", "tab-visual"].forEach((id) => {
+  ["tab-behaviors", "tab-visual"].forEach((id) => {
     document.getElementById(id)?.classList.toggle("hidden", id !== tabId);
   });
 
   if (tabId === "tab-visual") {
-    if (!state.visualData || state.visualDataKSigma !== state.behKSigma) {
+    if (!state.visualData) {
       loadVisualBehaviorAnalysis();
     } else {
       setTimeout(() => {
@@ -1976,7 +1968,7 @@ function switchTab(tabId, recordHistory = true) {
         if (state.quadrantChart) state.quadrantChart.resize();
       }, 50);
     }
-  } else if (tabId === "tab-page1") {
+  } else if (tabId === "tab-behaviors") {
     setTimeout(() => {
       if (state.behDistChart) state.behDistChart.resize();
     }, 50);
@@ -2096,9 +2088,9 @@ function bindEvents() {
     }
   });
 
-  // Situation Table search & pagination
+  // Situation Table search & pagination (optional if Situation Table is hidden/removed)
   let peTimer = null;
-  document.getElementById("pe-search").addEventListener("input", (e) => {
+  document.getElementById("pe-search")?.addEventListener("input", (e) => {
     clearTimeout(peTimer);
     peTimer = setTimeout(() => {
       state.peSearch = e.target.value;
@@ -2107,12 +2099,12 @@ function bindEvents() {
     }, 200);
   });
 
-  document.getElementById("pe-prev-page").addEventListener("click", () => {
+  document.getElementById("pe-prev-page")?.addEventListener("click", () => {
     state.peOffset = Math.max(0, state.peOffset - state.peLimit);
     loadSituationTable();
   });
 
-  document.getElementById("pe-next-page").addEventListener("click", () => {
+  document.getElementById("pe-next-page")?.addEventListener("click", () => {
     state.peOffset += state.peLimit;
     loadSituationTable();
   });
