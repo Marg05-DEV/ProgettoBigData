@@ -958,6 +958,49 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
+.quad-filter-btn {
+  background: #ffffff;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 99px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: all 0.14s ease;
+}
+.quad-filter-btn:hover {
+  opacity: 1;
+}
+.quad-filter-btn.active {
+  opacity: 1;
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+.quad-filter-btn.q-high.active {
+  background: var(--zone-high-bg);
+  color: var(--zone-high-text);
+  border-color: #dc2626;
+}
+.quad-filter-btn.q-low.active {
+  background: var(--zone-low-bg);
+  color: var(--zone-low-text);
+  border-color: #16a34a;
+}
+.quad-filter-btn.q-mid.active {
+  background: var(--zone-mid-bg);
+  color: var(--zone-mid-text);
+  border-color: #ca8a04;
+}
+.quad-filter-btn.q-niche.active {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #0284c7;
+}
+
 .network-canvas-box,
 .bubble-canvas-box {
   height: 560px;

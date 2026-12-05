@@ -179,12 +179,18 @@ STRINGS: Dict[str, str] = {
     "page3_bubble_info_aria": "Informazioni Mappa Strategica",
     "page3_bubble_info_tooltip": (
         "Posiziona ogni Behavior per Tempo Medio <strong>TC</strong> (asse X) e Supporto <strong>S</strong> (asse Y) "
-        "rispetto alle medie (linee tratteggiate). Tutte le bolle hanno dimensione uniforme per massima leggibilità. "
-        "Clicca una bolla per portarla al centro del Grafo Focale (secondo click per aprire il pop-up UML)."
+        "rispetto alle medie (linee tratteggiate). Tutte le bolle hanno dimensione e colore neutro uniformi perché "
+        "i quadranti mostrano già tempi e frequenze. Usa <strong>Scala S: Log</strong> per separare i punti in basso, "
+        "oppure clicca su un quadrante in alto per zoomarlo."
     ),
-    "page3_bubble_legend_q1": "Alto-Dx: 🚨 Critici (Frequenti &amp; Lenti)",
-    "page3_bubble_legend_q2": "Alto-Sx: 🚀 Pilastri Veloci (Frequenti &amp; Rapidi)",
-    "page3_bubble_legend_q4": "Basso-Dx: ⚠️ Anomalie (Rari &amp; Lenti)",
+    "page3_bubble_yscale_label": "Scala S:",
+    "page3_bubble_yscale_linear": "Lineare",
+    "page3_bubble_yscale_log": "Log",
+    "page3_bubble_legend_all": "Tutti",
+    "page3_bubble_legend_q1": "🚨 Critici",
+    "page3_bubble_legend_q2": "🚀 Pilastri Veloci",
+    "page3_bubble_legend_q4": "⚠️ Anomalie",
+    "page3_bubble_legend_q3": "💡 Rapidi Rari",
 
     # Etichette dei 4 quadranti e assi sul canvas Chart.js (usate in app.js)
     "page3_canvas_q_fast_pillars": "🚀 PILASTRI VELOCI (Frequenti & Rapidi)",

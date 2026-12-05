@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=25" />
+  <link rel="stylesheet" href="/static/style.css?v=26" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -291,7 +291,7 @@
           </div>
         </div>
 
-        <!-- RIGHT CARD: 4-QUADRANT STRATEGIC BUBBLE MAP (Uniform bubble size) -->
+        <!-- RIGHT CARD: 4-QUADRANT STRATEGIC BUBBLE MAP (Uniform neutral bubbles, independent from filters) -->
         <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
@@ -305,10 +305,22 @@
             </div>
           </div>
 
-          <div class="visual-legend-strip">
-            <span class="band-val high">{{ s.page3_bubble_legend_q1 | safe }}</span>
-            <span class="band-val low">{{ s.page3_bubble_legend_q2 | safe }}</span>
-            <span class="band-val mid">{{ s.page3_bubble_legend_q4 | safe }}</span>
+          <div class="visual-legend-strip" id="quadrant-filter-strip">
+            <button type="button" class="quad-filter-btn active" data-quad="all">
+              {{ s.page3_bubble_legend_all | safe }} (<span id="qcnt-all">0</span>)
+            </button>
+            <button type="button" class="quad-filter-btn q-high" data-quad="critical_bottleneck">
+              {{ s.page3_bubble_legend_q1 | safe }} (<span id="qcnt-critical_bottleneck">0</span>)
+            </button>
+            <button type="button" class="quad-filter-btn q-low" data-quad="fast_pillar">
+              {{ s.page3_bubble_legend_q2 | safe }} (<span id="qcnt-fast_pillar">0</span>)
+            </button>
+            <button type="button" class="quad-filter-btn q-mid" data-quad="rare_anomaly">
+              {{ s.page3_bubble_legend_q4 | safe }} (<span id="qcnt-rare_anomaly">0</span>)
+            </button>
+            <button type="button" class="quad-filter-btn q-niche" data-quad="fast_niche">
+              {{ s.page3_bubble_legend_q3 | safe }} (<span id="qcnt-fast_niche">0</span>)
+            </button>
           </div>
 
           <div class="bubble-canvas-box">
@@ -504,6 +516,6 @@
     window.STRINGS = {{ s | tojson }};
     const STRINGS = window.STRINGS;
   </script>
-  <script src="/static/app.js?v=25"></script>
+  <script src="/static/app.js?v=26"></script>
 </body>
 </html>

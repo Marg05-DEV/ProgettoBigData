@@ -52,6 +52,7 @@ const state = {
   focalTopN: 5,
   focalMode: "top", // 'top' | 'flop'
   visZonesFilter: ["low", "mid", "high"],
+  quadrantFilter: "all", // 'all' | 'critical_bottleneck' | 'fast_pillar' | 'rare_anomaly' | 'fast_niche'
   visualData: null,
   visualDataKSigma: null,
   netCompareMode: false,
@@ -1469,13 +1470,31 @@ async function loadVisualBehaviorAnalysis() {
   renderQuadrantBubbleChart(data);
 }
 
+function updateQuadrantSelectionOnly() {
+  const chart = state.quadrantChart;
+  if (!chart || !chart.data || !chart.data.datasets || !chart.data.datasets[0]) return false;
+  const ds = chart.data.datasets[0];
+  const pts = ds.data || [];
+  ds.backgroundColor = pts.map((b) =>
+    b.behavior_idx === state.focalBehaviorIdx ? "rgba(37, 99, 235, 0.90)" : "rgba(148, 163, 184, 0.58)"
+  );
+  ds.borderColor = pts.map((b) =>
+    b.behavior_idx === state.focalBehaviorIdx ? "#1e3a8a" : "#475569"
+  );
+  ds.borderWidth = pts.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6));
+  chart.update("none");
+  return true;
+}
+
 function setFocalBehavior(bIdx) {
   state.focalBehaviorIdx = bIdx;
   const selFocal = document.getElementById("select-focal-beh");
   if (selFocal) selFocal.value = String(bIdx);
   if (state.visualData) {
     renderBehaviorNetworkGraph(state.visualData);
-    renderQuadrantBubbleChart(state.visualData);
+    if (!updateQuadrantSelectionOnly()) {
+      renderQuadrantBubbleChart(state.visualData);
+    }
   }
 }
 
@@ -1742,22 +1761,44 @@ function renderQuadrantBubbleChart(data) {
   const ctx = canvas.getContext("2d");
   if (state.quadrantChart) state.quadrantChart.destroy();
 
-  const allowedZones = new Set(state.visZonesFilter);
+  // Slegato da qualsiasi filtro a zone: considera sempre TUTTI i behaviors della configurazione attiva
   const allBubbles = data.bubbles || [];
-  // Uniform bubble diameter for all points so even low-support behaviors are crisp and legible
+  const qCounts = {
+    all: allBubbles.length,
+    critical_bottleneck: 0,
+    fast_pillar: 0,
+    rare_anomaly: 0,
+    fast_niche: 0,
+  };
+  allBubbles.forEach((b) => {
+    if (qCounts[b.quadrant] !== undefined) qCounts[b.quadrant] += 1;
+  });
+  Object.entries(qCounts).forEach(([qk, cnt]) => {
+    const el = document.getElementById(`qcnt-${qk}`);
+    if (el) el.textContent = String(cnt);
+  });
+
+  const activeQ = state.quadrantFilter || "all";
   const bubbles = allBubbles
-    .filter((b) => allowedZones.has(b.zone))
+    .filter((b) => activeQ === "all" || b.quadrant === activeQ)
     .map((b) => ({ ...b, r: 9 }));
 
   const meanTC = data.mean_tc || 0;
   const meanS = data.mean_support || 0;
 
-  const allX = allBubbles.map((b) => b.x);
+  const refBubbles = bubbles.length ? bubbles : allBubbles;
+  const allX = refBubbles.map((b) => b.x);
+  const allY = refBubbles.map((b) => b.y);
   const minX = allX.length ? Math.min(...allX) : 0;
   const maxX = allX.length ? Math.max(...allX) : 100;
   const spanX = Math.max(1, maxX - minX);
   const axisMinX = Math.max(0, minX - spanX * 0.1);
   const axisMaxX = maxX + spanX * 0.1;
+
+  const minY = allY.length ? Math.min(...allY) : 1;
+  const maxY = allY.length ? Math.max(...allY) : 100;
+  const axisMinY = Math.max(1, Math.floor(minY * 0.8));
+  const axisMaxY = Math.ceil(maxY * 1.18);
 
   const quadrantBgPlugin = {
     id: "quadrantBackgrounds",
@@ -1787,28 +1828,37 @@ function renderQuadrantBubbleChart(data) {
       c.strokeStyle = "#475569";
 
       c.beginPath();
-      c.moveTo(xMid, chartArea.top);
-      c.lineTo(xMid, chartArea.bottom);
-      c.moveTo(chartArea.left, yMid);
-      c.lineTo(chartArea.right, yMid);
+      if (meanTC >= scales.x.min && meanTC <= scales.x.max) {
+        c.moveTo(xMid, chartArea.top);
+        c.lineTo(xMid, chartArea.bottom);
+      }
+      if (meanS >= scales.y.min && meanS <= scales.y.max) {
+        c.moveTo(chartArea.left, yMid);
+        c.lineTo(chartArea.right, yMid);
+      }
       c.stroke();
 
       c.font = "bold 11.5px Inter, sans-serif";
-      c.fillStyle = "#15803d";
-      c.textAlign = "left";
-      c.fillText(S("page3_canvas_q_fast_pillars", "🚀 PILASTRI VELOCI (Frequenti & Rapidi)"), chartArea.left + 10, chartArea.top + 18);
-
-      c.fillStyle = "#b91c1c";
-      c.textAlign = "right";
-      c.fillText(S("page3_canvas_q_critical_bottlenecks", "🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)"), chartArea.right - 10, chartArea.top + 18);
-
-      c.fillStyle = "#0369a1";
-      c.textAlign = "left";
-      c.fillText(S("page3_canvas_q_fast_niche", "💡 RAPIDI RARI (Nicchia)"), chartArea.left + 10, chartArea.bottom - 10);
-
-      c.fillStyle = "#a16207";
-      c.textAlign = "right";
-      c.fillText(S("page3_canvas_q_slow_anomalies", "⚠️ ANOMALIE LENTE (Rari & Lenti)"), chartArea.right - 10, chartArea.bottom - 10);
+      if (activeQ === "all" || activeQ === "fast_pillar") {
+        c.fillStyle = "#15803d";
+        c.textAlign = "left";
+        c.fillText(S("page3_canvas_q_fast_pillars", "🚀 PILASTRI VELOCI (Frequenti & Rapidi)"), chartArea.left + 10, chartArea.top + 18);
+      }
+      if (activeQ === "all" || activeQ === "critical_bottleneck") {
+        c.fillStyle = "#b91c1c";
+        c.textAlign = "right";
+        c.fillText(S("page3_canvas_q_critical_bottlenecks", "🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)"), chartArea.right - 10, chartArea.top + 18);
+      }
+      if (activeQ === "all" || activeQ === "fast_niche") {
+        c.fillStyle = "#0369a1";
+        c.textAlign = "left";
+        c.fillText(S("page3_canvas_q_fast_niche", "💡 RAPIDI RARI (Nicchia)"), chartArea.left + 10, chartArea.bottom - 10);
+      }
+      if (activeQ === "all" || activeQ === "rare_anomaly") {
+        c.fillStyle = "#a16207";
+        c.textAlign = "right";
+        c.fillText(S("page3_canvas_q_slow_anomalies", "⚠️ ANOMALIE LENTE (Rari & Lenti)"), chartArea.right - 10, chartArea.bottom - 10);
+      }
 
       c.restore();
     },
@@ -1816,8 +1866,7 @@ function renderQuadrantBubbleChart(data) {
       const { ctx: c } = chart;
       const meta = chart.getDatasetMeta(0);
       c.save();
-      c.font = "bold 10px Inter, sans-serif";
-      c.fillStyle = "#0f172a";
+      c.font = "bold 9.5px Inter, sans-serif";
       c.textAlign = "center";
       c.textBaseline = "middle";
 
@@ -1825,7 +1874,12 @@ function renderQuadrantBubbleChart(data) {
       const candidates = meta.data
         .map((pt, idx) => ({ pt, b: bubbles[idx] }))
         .filter((item) => item.b && item.pt)
-        .sort((a, b) => b.b.y - a.b.y);
+        .sort((a, b) => {
+          const aSel = a.b.behavior_idx === state.focalBehaviorIdx ? 1 : 0;
+          const bSel = b.b.behavior_idx === state.focalBehaviorIdx ? 1 : 0;
+          if (aSel !== bSel) return bSel - aSel;
+          return b.b.y - a.b.y;
+        });
 
       candidates.forEach(({ pt, b }) => {
         const boxW = 24;
@@ -1839,6 +1893,7 @@ function renderQuadrantBubbleChart(data) {
           (box) => !(x2 < box.x1 || x1 > box.x2 || y2 < box.y1 || y1 > box.y2)
         );
         if (!collides) {
+          c.fillStyle = b.behavior_idx === state.focalBehaviorIdx ? "#ffffff" : "#0f172a";
           c.fillText(b.id, pt.x, pt.y);
           placedBoxes.push({ x1: x1 - 3, y1: y1 - 3, x2: x2 + 3, y2: y2 + 3 });
         }
@@ -1847,20 +1902,15 @@ function renderQuadrantBubbleChart(data) {
     },
   };
 
-  const bgColors = bubbles.map((b) => {
-    if (b.zone === "low") return "rgba(34, 197, 94, 0.82)";
-    if (b.zone === "high") return "rgba(239, 68, 68, 0.85)";
-    return "rgba(250, 204, 21, 0.78)";
-  });
-
-  const borderColors = bubbles.map((b) => {
-    if (b.behavior_idx === state.focalBehaviorIdx) return "#1d4ed8";
-    if (b.zone === "low") return "#15803d";
-    if (b.zone === "high") return "#b91c1c";
-    return "#a16207";
-  });
-
-  const borderWidths = bubbles.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.5 : 2));
+  // Colori uniformi neutri per tutte le bolle (i quadranti mostrano già tempi e frequenze);
+  // solo il Behavior focale selezionato viene evidenziato in blu vivo.
+  const bgColors = bubbles.map((b) =>
+    b.behavior_idx === state.focalBehaviorIdx ? "rgba(37, 99, 235, 0.90)" : "rgba(148, 163, 184, 0.58)"
+  );
+  const borderColors = bubbles.map((b) =>
+    b.behavior_idx === state.focalBehaviorIdx ? "#1e3a8a" : "#475569"
+  );
+  const borderWidths = bubbles.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6));
 
   state.quadrantChart = new Chart(ctx, {
     type: "bubble",
@@ -1905,6 +1955,13 @@ function renderQuadrantBubbleChart(data) {
             },
             afterLabel: (item) => {
               const b = item.raw;
+              const imp = Number(b.improvement || 0);
+              const impStr =
+                imp > 0
+                  ? `⚡ Impatto (TC̄−TC): Velocizza +${formatTC(imp)}`
+                  : imp < 0
+                  ? `🐢 Impatto (TC̄−TC): Rallenta ${formatTC(imp)}`
+                  : `Impatto (TC̄−TC): Neutro`;
               const qName =
                 b.quadrant === "critical_bottleneck"
                   ? "🚨 Collo di Bottiglia Critico"
@@ -1913,7 +1970,7 @@ function renderQuadrantBubbleChart(data) {
                   : b.quadrant === "rare_anomaly"
                   ? "⚠️ Anomalia Rara Lenta"
                   : "💡 Rapido di Nicchia";
-              return `${qName} (Click: focus | 2° click: pop-up UML)`;
+              return `${impStr}\n${qName} (Click: seleziona | 2° click: pop-up UML)`;
             },
           },
         },
@@ -1931,12 +1988,18 @@ function renderQuadrantBubbleChart(data) {
           grid: { display: false },
         },
         y: {
+          type: "logarithmic",
+          min: axisMinY,
+          max: axisMaxY,
           title: {
             display: true,
-            text: S("page3_canvas_y_axis", "Supporto (S) ➔ Più in alto = Più frequente"),
+            text: S("page3_canvas_y_axis", "Supporto (S) ➔ Più in alto = Più frequente") + " [Scala Log]",
             font: { size: 11.5, weight: "bold" },
           },
-          ticks: { precision: 0 },
+          ticks: {
+            precision: 0,
+            callback: (v) => (Number.isInteger(Number(v)) || v >= 1 ? Number(v).toLocaleString("it-IT") : ""),
+          },
           grid: { display: false },
         },
       },
@@ -2177,8 +2240,19 @@ function bindEvents() {
       });
       if (state.visualData) {
         renderBehaviorNetworkGraph(state.visualData);
-        renderQuadrantBubbleChart(state.visualData);
       }
+    });
+  });
+
+  // Strategic Map: Quadrant zoom filter
+  document.querySelectorAll("#quadrant-filter-strip .quad-filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const q = btn.dataset.quad;
+      state.quadrantFilter = state.quadrantFilter === q && q !== "all" ? "all" : q;
+      document.querySelectorAll("#quadrant-filter-strip .quad-filter-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.quad === state.quadrantFilter);
+      });
+      if (state.visualData) renderQuadrantBubbleChart(state.visualData);
     });
   });
 
