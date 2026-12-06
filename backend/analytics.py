@@ -1152,6 +1152,168 @@ def compute_behavior_network_and_quadrant(
     }
 
 
+def compute_behavior_navigation_step(
+    store: DataStore,
+    cfg_idx: int,
+    path: List[int],
+    k_sigma: float = 1.0,
+) -> Dict[str, Any]:
+    """
+    Computes cumulative Situation Table filtering along a navigation path [B_1, B_2, ..., B_k].
+    Returns step-by-step KPI history (starting from Step 0 = full log) and candidate next
+    behaviors with their intersected PE count, confidence %, and resulting mean TC.
+    """
+    bdist = compute_behavior_centric_distribution(store, cfg_idx, k_sigma=k_sigma)
+    behaviors = bdist["behaviors"]
+    n_behaviors = len(behaviors)
+
+    runs = getattr(store.bundle, "cfg_runs", [])
+    if not (0 <= cfg_idx < len(runs)):
+        cfg_idx = 0
+    run = runs[cfg_idx]
+    patterns = getattr(run, "patterns", [])
+
+    tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
+    total_pe = len(tc_vals)
+    global_tc_mean = bdist["global_pe_tc_mean"]
+
+    if n_behaviors == 0:
+        return {
+            "status": "ok",
+            "cfg_idx": cfg_idx,
+            "total_pe": total_pe,
+            "global_pe_tc_mean": global_tc_mean,
+            "path": [],
+            "current_pe_count": 0,
+            "current_pe_pct": 0.0,
+            "current_mean_tc": None,
+            "steps": [],
+            "top_neighbors": [],
+            "flop_neighbors": [],
+        }
+
+    beh_sets = [set(getattr(p, "in_exec_idx", [])) for p in patterns]
+    beh_by_idx = {b["behavior_idx"]: b for b in behaviors}
+
+    clean_path: List[int] = []
+    seen = set()
+    for idx in path:
+        if 0 <= idx < n_behaviors and idx not in seen:
+            clean_path.append(idx)
+            seen.add(idx)
+    if not clean_path:
+        clean_path = [behaviors[0]["behavior_idx"]]
+        seen = {clean_path[0]}
+
+    steps: List[Dict[str, Any]] = [
+        {
+            "step": 0,
+            "is_root": True,
+            "behavior_idx": None,
+            "behavior_id": None,
+            "short_flow": None,
+            "zone": None,
+            "pe_count": total_pe,
+            "pe_pct": 100.0,
+            "mean_tc": round(global_tc_mean, 2),
+            "tc_delta": 0.0,
+            "tc_delta_pct": 0.0,
+        }
+    ]
+
+    current_set: set = set()
+    for step_num, b_idx in enumerate(clean_path, start=1):
+        if step_num == 1:
+            current_set = set(beh_sets[b_idx])
+        else:
+            current_set = current_set.intersection(beh_sets[b_idx])
+
+        pe_count = len(current_set)
+        mean_tc_raw = (sum(tc_vals[pe_i] for pe_i in current_set) / pe_count) if pe_count > 0 else None
+        mean_tc_round = round(mean_tc_raw, 2) if mean_tc_raw is not None else None
+        prev_tc = steps[-1]["mean_tc"]
+        tc_delta = (
+            round(mean_tc_raw - prev_tc, 2)
+            if (mean_tc_raw is not None and prev_tc is not None)
+            else None
+        )
+        tc_delta_pct = (
+            round(100.0 * (mean_tc_raw - prev_tc) / prev_tc, 1)
+            if (mean_tc_raw is not None and prev_tc not in (None, 0))
+            else None
+        )
+        b_info = beh_by_idx[b_idx]
+        steps.append({
+            "step": step_num,
+            "is_root": False,
+            "behavior_idx": b_idx,
+            "behavior_id": b_info["id"],
+            "short_flow": b_info["short_flow"],
+            "zone": b_info["zone"],
+            "pe_count": pe_count,
+            "pe_pct": round(100.0 * pe_count / max(1, total_pe), 1),
+            "mean_tc": mean_tc_round,
+            "tc_delta": tc_delta,
+            "tc_delta_pct": tc_delta_pct,
+        })
+
+    current_pe_count = len(current_set)
+    current_pe_pct = round(100.0 * current_pe_count / max(1, total_pe), 1)
+    current_mean_tc = steps[-1]["mean_tc"]
+
+    top_neighbors: List[Dict[str, Any]] = []
+    flop_neighbors: List[Dict[str, Any]] = []
+
+    for cand_idx in range(n_behaviors):
+        if cand_idx in seen:
+            continue
+        b_cand = beh_by_idx[cand_idx]
+        inter_set = current_set.intersection(beh_sets[cand_idx])
+        co_pe = len(inter_set)
+        confidence_pct = round(100.0 * co_pe / current_pe_count, 1) if current_pe_count > 0 else 0.0
+        combined_tc_raw = (sum(tc_vals[pe_i] for pe_i in inter_set) / co_pe) if co_pe > 0 else None
+        combined_tc = round(combined_tc_raw, 2) if combined_tc_raw is not None else None
+        tc_delta = (
+            round(combined_tc_raw - current_mean_tc, 2)
+            if (combined_tc_raw is not None and current_mean_tc is not None)
+            else None
+        )
+
+        entry = {
+            "neighbor_idx": cand_idx,
+            "neighbor_id": b_cand["id"],
+            "short_flow": b_cand["short_flow"],
+            "zone": b_cand["zone"],
+            "S": b_cand["S"],
+            "TC": b_cand["TC"],
+            "co_pe": co_pe,
+            "confidence_pct": confidence_pct,
+            "combined_tc": combined_tc,
+            "tc_delta": tc_delta,
+            "no_co_occurrence": co_pe == 0,
+        }
+        if co_pe > 0:
+            top_neighbors.append(entry)
+        flop_neighbors.append(entry)
+
+    top_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"]), reverse=True)
+    flop_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"], -x["S"]))
+
+    return {
+        "status": "ok",
+        "cfg_idx": cfg_idx,
+        "total_pe": total_pe,
+        "global_pe_tc_mean": global_tc_mean,
+        "path": clean_path,
+        "current_pe_count": current_pe_count,
+        "current_pe_pct": current_pe_pct,
+        "current_mean_tc": current_mean_tc,
+        "steps": steps,
+        "top_neighbors": top_neighbors,
+        "flop_neighbors": flop_neighbors,
+    }
+
+
 def compute_regression_tree_analysis(
     store: DataStore,
     cfg_idx: int,

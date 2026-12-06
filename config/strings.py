@@ -174,6 +174,32 @@ STRINGS: Dict[str, str] = {
     "page3_compare_btn_launch": "⚖️ Apri Confronto",
     "page3_compare_btn_cancel": "Annulla",
 
+    # Modalità Navigazione nel Grafo Focale
+    "page3_nav_btn_label": "🧭 Modalità Navigazione",
+    "page3_nav_btn_active_label": "🧭 Esci da Navigazione",
+    "page3_nav_btn_tooltip": "Esplora percorsi cumulativi tra Behaviors filtrando progressivamente le Process Executions",
+    "page3_nav_path_label": "Percorso:",
+    "page3_nav_kpi_pe_label": "PE condivise:",
+    "page3_nav_kpi_tc_label": "TC medio:",
+    "page3_nav_btn_steps": "📋 Dettaglio Step",
+    "page3_nav_btn_steps_tooltip": "Mostra lo storico dei KPI intermedi passo per passo",
+    "page3_nav_btn_exit": "Esci",
+    "page3_nav_tooltip_center_hint": "👉 <strong>Clicca</strong> per aprire il Pop-up con il Grafo UML",
+    "page3_nav_tooltip_candidate_hint": "👉 <strong>Clicca</strong> per avanzare lungo questo Behavior",
+    "page3_nav_tooltip_zero_desc": "Nessuna PE in comune con il percorso attuale (0% · 0 PE)",
+
+    # Modale Dettaglio Step (Modalità Navigazione)
+    "modal_nav_steps_title": "📋 Dettaglio Step — Storico KPI del Percorso",
+    "modal_nav_steps_subtitle": "Evoluzione del numero di Process Executions e del Tempo di Completamento (TC) medio lungo i filtri cumulativi",
+    "modal_nav_steps_close_tooltip": "Chiudi dettaglio step",
+    "modal_nav_steps_col_step": "Step",
+    "modal_nav_steps_col_filter": "Filtro Cumulativo",
+    "modal_nav_steps_col_pe": "PE Rimaste",
+    "modal_nav_steps_col_tc": "TC Medio",
+    "modal_nav_steps_col_delta": "Variazione TC (vs step prec.)",
+    "modal_nav_steps_root_label": "Log completo",
+    "modal_nav_steps_root_desc": "Tutte le Process Executions della configurazione attiva",
+
     # Card destra Pagina 3: Mappa Strategica a 4 Quadranti
     "page3_bubble_title": "🫧 2. Mappa Strategica (4 Quadranti: TC vs Supporto S)",
     "page3_bubble_info_aria": "Informazioni Mappa Strategica",

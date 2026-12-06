@@ -16,6 +16,7 @@ from backend.analytics import (
     compute_behavior_centric_distribution,
     compute_behavior_detail,
     compute_behavior_network_and_quadrant,
+    compute_behavior_navigation_step,
     compute_behaviors_analysis,
     compute_regression_tree_analysis,
     compute_situation_table,
@@ -306,6 +307,33 @@ def api_behavior_visual_analysis():
         store=store,
         cfg_idx=cfg_idx,
         min_jaccard=min_jaccard,
+        k_sigma=k_sigma,
+    )
+    return jsonify(result)
+
+
+@app.route("/api/behavior-navigation-step", methods=["GET"])
+def api_behavior_navigation_step():
+    store = get_store()
+    cfg_idx = int(request.args.get("cfg_idx", 0))
+    raw_path = request.args.get("path", "").strip()
+    path: list[int] = []
+    if raw_path:
+        for part in raw_path.split(","):
+            part = part.strip()
+            if part:
+                try:
+                    path.append(int(part))
+                except ValueError:
+                    pass
+    try:
+        k_sigma = float(request.args.get("k_sigma", 1.0))
+    except ValueError:
+        k_sigma = 1.0
+    result = compute_behavior_navigation_step(
+        store=store,
+        cfg_idx=cfg_idx,
+        path=path,
         k_sigma=k_sigma,
     )
     return jsonify(result)

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=26" />
+  <link rel="stylesheet" href="/static/style.css?v=27" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -260,6 +260,9 @@
               <button type="button" class="btn btn-sm" id="btn-net-compare-mode" title="Attiva modalità selezione per confrontare 2 Behaviors dal grafo">
                 {{ s.page2_btn_compare_prefix | safe }} (<span id="net-compare-count">0</span>/2)
               </button>
+              <button type="button" class="btn btn-sm" id="btn-net-nav-mode" title="{{ s.page3_nav_btn_tooltip }}">
+                {{ s.page3_nav_btn_label | safe }}
+              </button>
               <button class="btn btn-primary btn-xs" id="btn-inspect-focal-beh" title="{{ s.page3_focal_btn_inspect_tooltip }}">
                 {{ s.page3_focal_btn_inspect | safe }}
               </button>
@@ -275,6 +278,28 @@
             <span style="color:#dc2626;font-weight:700;">{{ s.page3_legend_arrow_worse | safe }}</span>
             <span style="color:#2563eb;font-weight:700;">{{ s.page3_legend_arrow_better | safe }}</span>
             <span style="color:#64748b;font-weight:700;">{{ s.page3_legend_arrow_zero | safe }}</span>
+          </div>
+
+          <div id="net-nav-bar" class="net-nav-bar hidden">
+            <div class="net-nav-path-wrap">
+              <span class="net-nav-label">{{ s.page3_nav_path_label | safe }}</span>
+              <div id="net-nav-path" class="net-nav-breadcrumbs"></div>
+            </div>
+            <div class="net-nav-right">
+              <div class="net-nav-kpis">
+                <span class="net-nav-kpi-pill">
+                  <span class="net-nav-kpi-lbl">{{ s.page3_nav_kpi_pe_label | safe }}</span>
+                  <strong id="net-nav-pe-val">-</strong>
+                </span>
+                <span class="net-nav-kpi-pill">
+                  <span class="net-nav-kpi-lbl">{{ s.page3_nav_kpi_tc_label | safe }}</span>
+                  <strong id="net-nav-tc-val">-</strong>
+                </span>
+              </div>
+              <button type="button" class="btn btn-xs btn-primary" id="btn-net-nav-steps" title="{{ s.page3_nav_btn_steps_tooltip }}">
+                {{ s.page3_nav_btn_steps | safe }}
+              </button>
+            </div>
           </div>
 
           <div id="net-compare-banner" class="net-compare-banner hidden">
@@ -511,11 +536,42 @@
     </div>
   </div>
 
+  <!-- =======================================================================
+       POP-UP DETTAGLIO STEP (MODALITÀ NAVIGAZIONE GRAFO FOCALE)
+       ======================================================================= -->
+  <div class="modal-overlay hidden" id="nav-steps-modal">
+    <div class="modal-dialog modal-nav-steps">
+      <div class="modal-header">
+        <div>
+          <h3>{{ s.modal_nav_steps_title | safe }}</h3>
+          <div class="modal-subtitle">{{ s.modal_nav_steps_subtitle | safe }}</div>
+        </div>
+        <button class="btn-close" id="btn-close-nav-steps-modal" title="{{ s.modal_nav_steps_close_tooltip }}">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="nav-steps-table-wrap">
+          <table class="nav-steps-table">
+            <thead>
+              <tr>
+                <th>{{ s.modal_nav_steps_col_step | safe }}</th>
+                <th>{{ s.modal_nav_steps_col_filter | safe }}</th>
+                <th>{{ s.modal_nav_steps_col_pe | safe }}</th>
+                <th>{{ s.modal_nav_steps_col_tc | safe }}</th>
+                <th>{{ s.modal_nav_steps_col_delta | safe }}</th>
+              </tr>
+            </thead>
+            <tbody id="nav-steps-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Injected centralized strings dictionary from config/strings.py -->
   <script>
     window.STRINGS = {{ s | tojson }};
     const STRINGS = window.STRINGS;
   </script>
-  <script src="/static/app.js?v=26"></script>
+  <script src="/static/app.js?v=27"></script>
 </body>
 </html>

@@ -57,6 +57,9 @@ const state = {
   visualDataKSigma: null,
   netCompareMode: false,
   netCompareSelected: [],
+  netNavMode: false,
+  netNavPath: [],
+  netNavData: null,
 
   // Abstraction tree modal draft state
   draftCfg: [],
@@ -516,10 +519,14 @@ function renderAbstractionModalContent() {
       state.selectedBehaviorIdx = 0;
       state.checkedBehaviorIndices.clear();
       state.netCompareSelected = [];
+      state.netNavMode = false;
+      state.netNavPath = [];
+      state.netNavData = null;
       state.focalBehaviorIdx = null;
       state.peOffset = 0;
       updateCompareBtn();
       updateNetCompareUi();
+      updateNetNavUi();
       closeAbstractionModal();
       refreshAll(true);
     } else {
@@ -1520,6 +1527,167 @@ function updateNetCompareUi() {
   if (btnLaunch) btnLaunch.disabled = cnt !== 2;
 }
 
+function escapeXmlForSvg(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function buildNavNodePreviewSvg(nb, isWorse) {
+  const isZero = Boolean(nb.no_co_occurrence);
+  const stroke = isZero ? "#cbd5e1" : isWorse ? "#fca5a5" : "#93c5fd";
+  const fill = isZero ? "#f8fafc" : isWorse ? "#fef2f2" : "#eff6ff";
+  const txtColor = isZero ? "#64748b" : isWorse ? "#b91c1c" : "#1d4ed8";
+
+  let text = "";
+  if (isZero) {
+    text = "0 PE · mai insieme";
+  } else {
+    const tcStr = formatTC(nb.combined_tc);
+    let deltaStr = "";
+    if (nb.tc_delta !== null && nb.tc_delta !== undefined) {
+      const sign = nb.tc_delta > 0 ? "+" : "";
+      deltaStr = ` (${sign}${formatTC(nb.tc_delta)})`;
+    }
+    text = `${nb.co_pe} PE · TC ${tcStr}${deltaStr}`;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="210" height="72"><rect x="8" y="42" width="194" height="22" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><text x="105" y="56.5" font-family="system-ui,-apple-system,sans-serif" font-size="10" font-weight="700" fill="${txtColor}" text-anchor="middle">${escapeXmlForSvg(text)}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function updateNetNavUi() {
+  const btnNav = document.getElementById("btn-net-nav-mode");
+  const navBar = document.getElementById("net-nav-bar");
+  const selFocal = document.getElementById("select-focal-beh");
+  const btnCompare = document.getElementById("btn-net-compare-mode");
+
+  if (btnNav) {
+    btnNav.classList.toggle("btn-nav-active", state.netNavMode);
+    btnNav.innerHTML = state.netNavMode
+      ? STRINGS.page3_nav_btn_active_label
+      : STRINGS.page3_nav_btn_label;
+  }
+  if (navBar) {
+    navBar.classList.toggle("hidden", !state.netNavMode);
+  }
+  if (selFocal) {
+    selFocal.disabled = state.netNavMode;
+  }
+  if (btnCompare) {
+    btnCompare.disabled = state.netNavMode;
+  }
+
+  if (!state.netNavMode || !state.netNavData) return;
+
+  const pathWrap = document.getElementById("net-nav-path");
+  const peEl = document.getElementById("net-nav-pe-val");
+  const tcEl = document.getElementById("net-nav-tc-val");
+
+  const d = state.netNavData;
+  if (peEl) {
+    peEl.textContent = `${d.current_pe_count} (${d.current_pe_pct}%)`;
+  }
+  if (tcEl) {
+    tcEl.textContent = formatTC(d.current_mean_tc);
+  }
+
+  if (pathWrap) {
+    const steps = (d.steps || []).filter((s) => !s.is_root);
+    pathWrap.innerHTML = steps
+      .map((s, idx) => {
+        const isLast = idx === steps.length - 1;
+        const sep = idx > 0 ? `<span class="net-nav-sep">→</span>` : "";
+        return `${sep}<button type="button" class="net-nav-crumb ${isLast ? "active" : ""}" data-step-idx="${idx}" title="${escapeXmlForSvg(s.short_flow)}">${s.behavior_id}</button>`;
+      })
+      .join("");
+
+    pathWrap.querySelectorAll(".net-nav-crumb:not(.active)").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const stepIdx = Number(btn.dataset.stepIdx);
+        if (!Number.isNaN(stepIdx) && stepIdx >= 0) {
+          const nextPath = state.netNavPath.slice(0, stepIdx + 1);
+          loadNavigationStep(nextPath);
+        }
+      });
+    });
+  }
+}
+
+async function loadNavigationStep(pathArr) {
+  const cleanPath = (pathArr || []).filter((x) => Number.isInteger(x) && x >= 0);
+  if (cleanPath.length === 0) return;
+
+  const url = `/api/behavior-navigation-step?cfg_idx=${state.cfgIdx}&path=${cleanPath.join(",")}&k_sigma=1.0`;
+  const res = await fetch(url);
+  const navData = await res.json();
+  if (navData.status !== "ok") return;
+
+  state.netNavPath = navData.path || cleanPath;
+  state.netNavData = navData;
+  const lastIdx = state.netNavPath[state.netNavPath.length - 1];
+  state.focalBehaviorIdx = lastIdx;
+  const selFocal = document.getElementById("select-focal-beh");
+  if (selFocal) selFocal.value = String(lastIdx);
+
+  updateNetNavUi();
+  if (state.visualData) {
+    renderBehaviorNetworkGraph(state.visualData);
+    updateQuadrantSelectionOnly();
+  }
+}
+
+function openNavStepsModal() {
+  const modal = document.getElementById("nav-steps-modal");
+  const tbody = document.getElementById("nav-steps-tbody");
+  if (!modal || !tbody || !state.netNavData) return;
+
+  const steps = state.netNavData.steps || [];
+  const cumLabels = [];
+
+  tbody.innerHTML = steps
+    .map((s, idx) => {
+      const isCurrent = idx === steps.length - 1;
+      let filterHtml = "";
+      if (s.is_root) {
+        filterHtml = `<strong>${STRINGS.modal_nav_steps_root_label}</strong><div style="font-size:11px;color:#64748b;">${STRINGS.modal_nav_steps_root_desc}</div>`;
+      } else {
+        cumLabels.push(s.behavior_id);
+        filterHtml = `<strong>${cumLabels.join(" ∧ ")}</strong><div style="font-size:11px;color:#64748b;">+${s.behavior_id}: ${s.short_flow}</div>`;
+      }
+
+      let deltaHtml = `<span class="nav-delta-neutral">—</span>`;
+      if (!s.is_root && s.tc_delta !== null && s.tc_delta !== undefined) {
+        const sign = s.tc_delta > 0 ? "+" : "";
+        const pctSign = s.tc_delta_pct > 0 ? "+" : "";
+        const cls = s.tc_delta > 0 ? "nav-delta-worse" : s.tc_delta < 0 ? "nav-delta-better" : "nav-delta-neutral";
+        const arrow = s.tc_delta > 0 ? "▲" : s.tc_delta < 0 ? "▼" : "•";
+        const pctStr = s.tc_delta_pct !== null && s.tc_delta_pct !== undefined ? ` (${pctSign}${s.tc_delta_pct}%)` : "";
+        deltaHtml = `<span class="${cls}">${arrow} ${sign}${formatTC(s.tc_delta)}${pctStr}</span>`;
+      }
+
+      return `
+        <tr class="${isCurrent ? "nav-step-current" : ""}">
+          <td><strong>#${s.step}</strong></td>
+          <td>${filterHtml}</td>
+          <td><strong>${s.pe_count}</strong> <span style="color:#64748b;font-size:11px;">(${s.pe_pct}%)</span></td>
+          <td><strong>${formatTC(s.mean_tc)}</strong></td>
+          <td>${deltaHtml}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  modal.classList.remove("hidden");
+}
+
+function closeNavStepsModal() {
+  document.getElementById("nav-steps-modal")?.classList.add("hidden");
+}
+
 function renderBehaviorNetworkGraph(data) {
   const container = document.getElementById("beh-network-cy");
   if (!container) return;
@@ -1529,8 +1697,23 @@ function renderBehaviorNetworkGraph(data) {
   const centerBeh = behs.find((b) => b.behavior_idx === state.focalBehaviorIdx) || behs[0];
   if (!centerBeh) return;
 
-  const sourceMap = state.focalMode === "flop" ? data.focal_flop_neighbors : data.focal_neighbors;
-  const rawNeighbors = (sourceMap && sourceMap[String(centerBeh.behavior_idx)]) || [];
+  const isNav = Boolean(state.netNavMode && state.netNavData);
+  let rawNeighbors = [];
+  let baselineTc = centerBeh.TC;
+
+  if (isNav) {
+    rawNeighbors =
+      state.focalMode === "flop"
+        ? state.netNavData.flop_neighbors || []
+        : state.netNavData.top_neighbors || [];
+    if (state.netNavData.current_mean_tc !== null && state.netNavData.current_mean_tc !== undefined) {
+      baselineTc = state.netNavData.current_mean_tc;
+    }
+  } else {
+    const sourceMap = state.focalMode === "flop" ? data.focal_flop_neighbors : data.focal_neighbors;
+    rawNeighbors = (sourceMap && sourceMap[String(centerBeh.behavior_idx)]) || [];
+  }
+
   const allowedZones = new Set(state.visZonesFilter);
   const filteredNeighbors = rawNeighbors.filter((nb) => allowedZones.has(nb.zone));
   const topNeighbors = filteredNeighbors.slice(0, state.focalTopN || 5);
@@ -1561,12 +1744,17 @@ function renderBehaviorNetworkGraph(data) {
   const startY = midY - totalSpanY / 2;
   topNeighbors.forEach((nb, idx) => {
     const ny = startY + idx * rowStepY;
+    const isZero = Boolean(nb.no_co_occurrence);
+    const isWorse = !isZero && nb.combined_tc !== null && nb.combined_tc > baselineTc;
+    const previewSvg = isNav ? buildNavNodePreviewSvg(nb, isWorse) : "";
+
     elements.push({
       data: {
         id: nb.neighbor_id,
         behavior_idx: nb.neighbor_idx,
         is_center: false,
-        is_compare_picked: state.netCompareSelected.includes(nb.neighbor_idx),
+        is_nav_mode: isNav,
+        is_compare_picked: !isNav && state.netCompareSelected.includes(nb.neighbor_idx),
         zone: nb.zone,
         short_flow: nb.short_flow,
         S: nb.S,
@@ -1574,13 +1762,14 @@ function renderBehaviorNetworkGraph(data) {
         co_pe: nb.co_pe,
         confidence_pct: nb.confidence_pct,
         combined_tc: nb.combined_tc,
-        no_co_occurrence: Boolean(nb.no_co_occurrence),
+        tc_delta: nb.tc_delta !== undefined ? nb.tc_delta : null,
+        no_co_occurrence: isZero,
+        preview_svg: previewSvg,
         label: `${nb.neighbor_id}\n${nb.short_flow}`,
       },
       position: { x: neighborX, y: ny },
     });
 
-    const isZero = Boolean(nb.no_co_occurrence);
     const edgeW = isZero ? 2.2 : Math.min(7, Math.max(2.2, 1.8 + (nb.confidence_pct / 100) * 4.5));
     elements.push({
       data: {
@@ -1589,7 +1778,7 @@ function renderBehaviorNetworkGraph(data) {
         target: nb.neighbor_id,
         weight: edgeW,
         is_zero: isZero,
-        is_worse: !isZero && nb.combined_tc !== null && nb.combined_tc > centerBeh.TC * 1.03,
+        is_worse: isWorse,
         label: isZero ? "0% insieme (mai)" : `${nb.confidence_pct}% insieme`,
       },
     });
@@ -1637,16 +1826,21 @@ function renderBehaviorNetworkGraph(data) {
         selector: "node[!is_center]",
         style: {
           shape: "round-rectangle",
-          width: 195,
-          height: 50,
+          width: (ele) => (ele.data("is_nav_mode") ? 210 : 195),
+          height: (ele) => (ele.data("is_nav_mode") ? 72 : 50),
           label: "data(label)",
-          "text-valign": "center",
+          "text-valign": (ele) => (ele.data("is_nav_mode") ? "top" : "center"),
           "text-halign": "center",
+          "text-margin-y": (ele) => (ele.data("is_nav_mode") ? 28 : 0),
           "text-wrap": "wrap",
-          "text-max-width": "182px",
+          "text-max-width": (ele) => (ele.data("is_nav_mode") ? "192px" : "182px"),
           "font-size": "11px",
           "font-weight": "bold",
           color: "#0f172a",
+          "background-image": (ele) => (ele.data("is_nav_mode") ? ele.data("preview_svg") : "none"),
+          "background-fit": "none",
+          "background-position-x": "50%",
+          "background-position-y": "0%",
           "background-color": (ele) => {
             const z = ele.data("zone");
             if (z === "low") return "#dcfce7";
@@ -1699,7 +1893,7 @@ function renderBehaviorNetworkGraph(data) {
   cy.on("mouseover", "node", (evt) => {
     const d = evt.target.data();
     if (!tooltip) return;
-    if (state.netCompareMode) {
+    if (state.netCompareMode && !state.netNavMode) {
       tooltip.innerHTML = `
         <div style="font-weight:800;font-size:13px;">⚖️ ${d.id} — ${d.short_flow}</div>
         <div style="margin-top:3px;">👉 Clicca per selezionare/deselezionare per il confronto (max 2)</div>
@@ -1708,7 +1902,16 @@ function renderBehaviorNetworkGraph(data) {
       tooltip.innerHTML = `
         <div style="font-weight:800;font-size:13px;">🎯 Behavior Centrale: ${d.id}</div>
         <div style="color:#cbd5e1;">${d.short_flow}</div>
-        <div style="margin-top:3px;">👉 <strong>Clicca</strong> per aprire il Pop-up con il Grafo UML</div>
+        <div style="margin-top:3px;">${STRINGS.page3_nav_tooltip_center_hint}</div>
+      `;
+    } else if (d.is_nav_mode) {
+      const desc = d.no_co_occurrence
+        ? STRINGS.page3_nav_tooltip_zero_desc
+        : `Nel percorso attuale: <strong>${d.confidence_pct}%</strong> (${d.co_pe} PE) · Nuovo TC: <strong>${formatTC(d.combined_tc)}</strong>`;
+      tooltip.innerHTML = `
+        <div style="font-weight:800;font-size:13px;">🧭 Candidato: ${d.id}</div>
+        <div style="color:#cbd5e1;">${desc}</div>
+        <div style="margin-top:3px;">${STRINGS.page3_nav_tooltip_candidate_hint}</div>
       `;
     } else {
       const desc = d.no_co_occurrence
@@ -1730,7 +1933,7 @@ function renderBehaviorNetworkGraph(data) {
   cy.on("tap", "node", (evt) => {
     const d = evt.target.data();
     const bIdx = Number(d.behavior_idx);
-    if (state.netCompareMode) {
+    if (state.netCompareMode && !state.netNavMode) {
       const pos = state.netCompareSelected.indexOf(bIdx);
       if (pos >= 0) {
         state.netCompareSelected.splice(pos, 1);
@@ -1747,6 +1950,8 @@ function renderBehaviorNetworkGraph(data) {
 
     if (d.is_center) {
       openBehaviorPopup(bIdx, true);
+    } else if (state.netNavMode) {
+      loadNavigationStep([...state.netNavPath, bIdx]);
     } else {
       setFocalBehavior(bIdx);
     }
@@ -2199,12 +2404,42 @@ function bindEvents() {
   });
 
   document.getElementById("btn-net-compare-mode")?.addEventListener("click", () => {
+    if (state.netNavMode) return;
     state.netCompareMode = !state.netCompareMode;
     if (!state.netCompareMode) {
       state.netCompareSelected = [];
     }
     updateNetCompareUi();
     if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+  });
+
+  document.getElementById("btn-net-nav-mode")?.addEventListener("click", () => {
+    state.netNavMode = !state.netNavMode;
+    if (state.netNavMode) {
+      if (state.netCompareMode) {
+        state.netCompareMode = false;
+        state.netCompareSelected = [];
+        updateNetCompareUi();
+      }
+      const startIdx =
+        state.focalBehaviorIdx !== null && state.focalBehaviorIdx !== undefined
+          ? state.focalBehaviorIdx
+          : 0;
+      loadNavigationStep([startIdx]);
+    } else {
+      state.netNavPath = [];
+      state.netNavData = null;
+      updateNetNavUi();
+      if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+    }
+  });
+
+  document.getElementById("btn-net-nav-steps")?.addEventListener("click", () => {
+    openNavStepsModal();
+  });
+  document.getElementById("btn-close-nav-steps-modal")?.addEventListener("click", closeNavStepsModal);
+  document.getElementById("nav-steps-modal")?.addEventListener("click", (e) => {
+    if (e.target.id === "nav-steps-modal") closeNavStepsModal();
   });
 
   document.getElementById("btn-net-cancel-compare")?.addEventListener("click", () => {
