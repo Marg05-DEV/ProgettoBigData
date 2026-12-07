@@ -1292,7 +1292,8 @@ def compute_behavior_navigation_step(
             "tc_delta": tc_delta,
             "no_co_occurrence": co_pe == 0,
         }
-        if co_pe > 0:
+        # Exclude near-duplicate / redundant behaviors (>= 98% co-occurrence with current path)
+        if co_pe > 0 and confidence_pct < 98.0:
             top_neighbors.append(entry)
             flop_neighbors.append(entry)
 

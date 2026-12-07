@@ -1714,9 +1714,7 @@ function renderBehaviorNetworkGraph(data) {
     rawNeighbors = (sourceMap && sourceMap[String(centerBeh.behavior_idx)]) || [];
   }
 
-  const allowedZones = new Set(state.visZonesFilter);
-  const filteredNeighbors = rawNeighbors.filter((nb) => allowedZones.has(nb.zone));
-  const topNeighbors = filteredNeighbors.slice(0, state.focalTopN || 5);
+  const topNeighbors = rawNeighbors.slice(0, state.focalTopN || 5);
 
   const leafMsgEl = document.getElementById("net-nav-leaf-msg");
   if (leafMsgEl) {
@@ -1809,20 +1807,9 @@ function renderBehaviorNetworkGraph(data) {
           "font-size": "14px",
           "font-weight": "bold",
           color: "#0f172a",
-          "background-color": (ele) => {
-            const z = ele.data("zone");
-            if (z === "low") return "#bbf7d0";
-            if (z === "high") return "#fecaca";
-            return "#fef08a";
-          },
-          "border-width": (ele) => (ele.data("is_compare_picked") ? 5 : 3.5),
-          "border-color": (ele) => {
-            if (ele.data("is_compare_picked")) return "#7c3aed";
-            const z = ele.data("zone");
-            if (z === "low") return "#15803d";
-            if (z === "high") return "#b91c1c";
-            return "#a16207";
-          },
+          "background-color": "#eff6ff",
+          "border-width": (ele) => (ele.data("is_compare_picked") ? 5 : 3),
+          "border-color": (ele) => (ele.data("is_compare_picked") ? "#7c3aed" : "#2563eb"),
         },
       },
       {
@@ -1842,20 +1829,9 @@ function renderBehaviorNetworkGraph(data) {
           "background-fit": "none",
           "background-position-x": "50%",
           "background-position-y": "0%",
-          "background-color": (ele) => {
-            const z = ele.data("zone");
-            if (z === "low") return "#dcfce7";
-            if (z === "high") return "#fee2e2";
-            return "#fef9c3";
-          },
-          "border-width": (ele) => (ele.data("is_compare_picked") ? 4.5 : 2.5),
-          "border-color": (ele) => {
-            if (ele.data("is_compare_picked")) return "#7c3aed";
-            const z = ele.data("zone");
-            if (z === "low") return "#16a34a";
-            if (z === "high") return "#dc2626";
-            return "#ca8a04";
-          },
+          "background-color": "#ffffff",
+          "border-width": (ele) => (ele.data("is_compare_picked") ? 4.5 : 2),
+          "border-color": (ele) => (ele.data("is_compare_picked") ? "#7c3aed" : "#64748b"),
         },
       },
       {
