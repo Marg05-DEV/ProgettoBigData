@@ -310,101 +310,125 @@ function findBestCompatibleConfig(targetCfg, anchorObjIdx, anchorLevel) {
 function buildConfigTreeHtml(cfgTuple, interactive = false, anchorIdx = 0) {
   const types = (state.meta && state.meta.types) || [];
   const levelNames = (state.meta && state.meta.level_names) || {};
+  const levelDag = (state.meta && state.meta.level_dag) || {};
   const configs = (state.meta && state.meta.configurations) || [];
+
+  const renderNodeHtml = (tIdx, lvIdx, lvName, activeLv, pal) => {
+    const isSelected = lvIdx === activeLv;
+    if (!interactive) {
+      return `<span class="tree-lv-node ${isSelected ? "selected" : ""}" data-tidx="${tIdx}" data-lv="${lvIdx}" style="${
+        isSelected
+          ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
+          : `background:#ffffff;color:#475569;border-color:#cbd5e1;`
+      }">Lv.${lvIdx}: ${lvName}</span>`;
+    }
+
+    const matchingAny = configs.filter((c) => c.cfg[tIdx] === lvIdx);
+    const existsGlobally = matchingAny.length > 0;
+    const matchingPositiveGlobal = matchingAny.filter((c) => c.n_behaviors > 0);
+
+    const matchingWithAnchor =
+      tIdx === anchorIdx
+        ? matchingAny
+        : matchingAny.filter((c) => c.cfg[anchorIdx] === cfgTuple[anchorIdx]);
+    const matchingPositiveWithAnchor = matchingWithAnchor.filter((c) => c.n_behaviors > 0);
+
+    const testTuple = [...cfgTuple];
+    testTuple[tIdx] = lvIdx;
+    const exactCfg = findExactConfig(testTuple);
+    const isExactZeroBeh = Boolean(exactCfg && exactCfg.n_behaviors === 0);
+    const isDirectPositiveMatch = Boolean(exactCfg && exactCfg.n_behaviors > 0);
+
+    const isZeroBeh =
+      existsGlobally &&
+      (isExactZeroBeh ||
+        matchingPositiveGlobal.length === 0 ||
+        (matchingWithAnchor.length > 0 && matchingPositiveWithAnchor.length === 0));
+    const compatibleValid = !isZeroBeh && matchingPositiveWithAnchor.length > 0;
+    const requiresCascade = compatibleValid && !isDirectPositiveMatch;
+    const isClickable = isSelected || compatibleValid;
+
+    let cls = "tree-lv-btn";
+    if (isSelected) cls += " selected";
+    else if (isZeroBeh) cls += " zero-beh";
+    else if (!compatibleValid) cls += " disabled";
+    else if (requiresCascade) cls += " cascade-hint";
+
+    const styleStr = isSelected
+      ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
+      : compatibleValid
+      ? `background:${pal.bg};color:${pal.text};border-color:${pal.border};`
+      : "";
+
+    const titleStr = !existsGlobally
+      ? S("modal_abs_tooltip_unmined", "Livello non presente in alcuna configurazione minata")
+      : isZeroBeh
+      ? S(
+          "modal_abs_tooltip_zero_beh",
+          "Configurazione analizzata ma con 0 Behaviors estratti (nessun pattern supera il supporto minimo) — Non selezionabile"
+        )
+      : !compatibleValid
+      ? `${S("modal_abs_tooltip_incompatible", "Incompatibile con")} ${types[anchorIdx]}:${
+          (levelNames[types[anchorIdx]] || [])[cfgTuple[anchorIdx]]
+        }`
+      : requiresCascade
+      ? S(
+          "modal_abs_tooltip_cascade",
+          "Clicca per selezionare (adatterà automaticamente gli altri oggetti a una configurazione con Behaviors > 0)"
+        )
+      : S("modal_abs_tooltip_direct", "Clicca per selezionare questo livello");
+
+    const zeroBadgeHtml =
+      isZeroBeh && !isSelected
+        ? `<span class="zero-beh-pill">${S("modal_abs_zero_beh_badge", "0 Beh")}</span>`
+        : "";
+
+    return `<button type="button" class="${cls}" data-tidx="${tIdx}" data-lv="${lvIdx}" ${
+      !isClickable ? "disabled" : ""
+    } style="${styleStr}" title="${titleStr}"><span>Lv.${lvIdx}: ${lvName}${
+      requiresCascade && !isSelected ? " ⇄" : ""
+    }</span>${zeroBadgeHtml}</button>`;
+  };
 
   return types
     .map((t, tIdx) => {
       const levels = levelNames[t] || [];
       const activeLv = cfgTuple[tIdx];
       const pal = getObjectColor(t);
+      const dag = levelDag[t];
 
-      const nodesHtml = levels
-        .map((lvName, lvIdx) => {
-          const isSelected = lvIdx === activeLv;
-          if (!interactive) {
-            return `<span class="tree-lv-node ${isSelected ? "selected" : ""}" style="${
-              isSelected
-                ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
-                : `background:#ffffff;color:#475569;border-color:#cbd5e1;`
-            }">Lv.${lvIdx}: ${lvName}</span>`;
-          }
+      let innerHtml = "";
+      if (dag && dag.depths && dag.cover_up) {
+        const byDepth = {};
+        let maxD = 0;
+        levels.forEach((lvName, lvIdx) => {
+          const d = Number(dag.depths[String(lvIdx)] ?? lvIdx);
+          if (d > maxD) maxD = d;
+          if (!byDepth[d]) byDepth[d] = [];
+          byDepth[d].push({ lvIdx, lvName });
+        });
 
-          // 1. Check whether this level exists in the mined .pkl at all, and whether it ever yields > 0 behaviors
-          const matchingAny = configs.filter((c) => c.cfg[tIdx] === lvIdx);
-          const existsGlobally = matchingAny.length > 0;
-          const matchingPositiveGlobal = matchingAny.filter((c) => c.n_behaviors > 0);
+        let colsHtml = "";
+        for (let d = 0; d <= maxD; d++) {
+          const items = byDepth[d] || [];
+          if (!items.length) continue;
+          colsHtml += `<div class="dag-depth-col">${items
+            .map((it) => renderNodeHtml(tIdx, it.lvIdx, it.lvName, activeLv, pal))
+            .join("")}</div>`;
+        }
 
-          // 2. Check compatibility with current anchor
-          const matchingWithAnchor =
-            tIdx === anchorIdx
-              ? matchingAny
-              : matchingAny.filter((c) => c.cfg[anchorIdx] === cfgTuple[anchorIdx]);
-          const matchingPositiveWithAnchor = matchingWithAnchor.filter((c) => c.n_behaviors > 0);
-
-          const testTuple = [...cfgTuple];
-          testTuple[tIdx] = lvIdx;
-          const exactCfg = findExactConfig(testTuple);
-          const isExactZeroBeh = Boolean(exactCfg && exactCfg.n_behaviors === 0);
-          const isDirectPositiveMatch = Boolean(exactCfg && exactCfg.n_behaviors > 0);
-
-          // Distinguish between:
-          // - unmined: level does not exist in any mined configuration
-          // - zeroBeh: either the exact configuration (with the other objects as currently selected)
-          //   was mined and yielded 0 Behaviors (e.g. (4,4,3), (5,4,3), (7,0,3), (0,0,0), (2,4,1), (6,4,1), (7,1,1)),
-          //   OR every configuration containing this level globally / with the anchor has 0 Behaviors.
-          // - compatibleValid: not zeroBeh, and at least one configuration has n_behaviors > 0
-          const isZeroBeh =
-            existsGlobally &&
-            (isExactZeroBeh ||
-              matchingPositiveGlobal.length === 0 ||
-              (matchingWithAnchor.length > 0 && matchingPositiveWithAnchor.length === 0));
-          const compatibleValid = !isZeroBeh && matchingPositiveWithAnchor.length > 0;
-          const requiresCascade = compatibleValid && !isDirectPositiveMatch;
-
-          const isClickable = isSelected || compatibleValid;
-
-          let cls = "tree-lv-btn";
-          if (isSelected) cls += " selected";
-          else if (isZeroBeh) cls += " zero-beh";
-          else if (!compatibleValid) cls += " disabled";
-          else if (requiresCascade) cls += " cascade-hint";
-
-          const styleStr = isSelected
-            ? `background:${pal.border};color:#ffffff;border-color:${pal.border};`
-            : compatibleValid
-            ? `background:${pal.bg};color:${pal.text};border-color:${pal.border};`
-            : "";
-
-          const titleStr = !existsGlobally
-            ? S("modal_abs_tooltip_unmined", "Livello non presente in alcuna configurazione minata")
-            : isZeroBeh
-            ? S(
-                "modal_abs_tooltip_zero_beh",
-                "Configurazione analizzata ma con 0 Behaviors estratti (nessun pattern supera il supporto minimo) — Non selezionabile"
-              )
-            : !compatibleValid
-            ? `${S("modal_abs_tooltip_incompatible", "Incompatibile con")} ${types[anchorIdx]}:${
-                (levelNames[types[anchorIdx]] || [])[cfgTuple[anchorIdx]]
-              }`
-            : requiresCascade
-            ? S(
-                "modal_abs_tooltip_cascade",
-                "Clicca per selezionare (adatterà automaticamente gli altri oggetti a una configurazione con Behaviors > 0)"
-              )
-            : S("modal_abs_tooltip_direct", "Clicca per selezionare questo livello");
-
-          const zeroBadgeHtml =
-            isZeroBeh && !isSelected
-              ? `<span class="zero-beh-pill">${S("modal_abs_zero_beh_badge", "0 Beh")}</span>`
-              : "";
-
-          return `<button type="button" class="${cls}" data-tidx="${tIdx}" data-lv="${lvIdx}" ${
-            !isClickable ? "disabled" : ""
-          } style="${styleStr}" title="${titleStr}"><span>Lv.${lvIdx}: ${lvName}${
-            requiresCascade && !isSelected ? " ⇄" : ""
-          }</span>${zeroBadgeHtml}</button>`;
-        })
-        .join(`<span class="tree-arrow">➔</span>`);
+        innerHtml = `
+          <div class="dag-levels-canvas" data-obj-type="${escapeXml(t)}" data-tidx="${tIdx}">
+            <svg class="dag-arrows-svg"></svg>
+            <div class="dag-columns-row">${colsHtml}</div>
+          </div>
+        `;
+      } else {
+        const nodesHtml = levels
+          .map((lvName, lvIdx) => renderNodeHtml(tIdx, lvIdx, lvName, activeLv, pal))
+          .join(`<span class="tree-arrow">➔</span>`);
+        innerHtml = `<div class="tree-levels-chain">${nodesHtml}</div>`;
+      }
 
       return `
         <div class="tree-branch-row" style="border-left:4px solid ${pal.border};background:${pal.bg}22;">
@@ -412,11 +436,119 @@ function buildConfigTreeHtml(cfgTuple, interactive = false, anchorIdx = 0) {
             <span class="obj-color-dot" style="background:${pal.border};"></span>
             ${t}
           </div>
-          <div class="tree-levels-chain">${nodesHtml}</div>
+          ${innerHtml}
         </div>
       `;
     })
     .join("");
+}
+
+function drawAbstractionDagArrows(rootEl) {
+  if (!rootEl || !state.meta || !state.meta.level_dag) return;
+  const canvases = rootEl.querySelectorAll(".dag-levels-canvas");
+  canvases.forEach((canvas) => {
+    const svg = canvas.querySelector(".dag-arrows-svg");
+    const row = canvas.querySelector(".dag-columns-row");
+    const objType = canvas.dataset.objType;
+    const tIdx = Number(canvas.dataset.tidx);
+    const dag = state.meta.level_dag[objType];
+    if (!svg || !row || !dag || !dag.cover_up) return;
+
+    const w = Math.max(canvas.clientWidth, row.scrollWidth + 8);
+    const h = Math.max(canvas.clientHeight, row.scrollHeight + 8);
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+
+    const pal = getObjectColor(objType);
+    const markerId = `dag-arr-${tIdx}-${Math.random().toString(36).slice(2, 7)}`;
+    let paths = `<defs>
+      <marker id="${markerId}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="${pal.border}" opacity="0.88"/>
+      </marker>
+    </defs>`;
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const scrollLeft = canvas.scrollLeft || 0;
+    const scrollTop = canvas.scrollTop || 0;
+
+    const nodeBoxes = [];
+    canvas.querySelectorAll(`[data-tidx="${tIdx}"][data-lv]`).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      nodeBoxes.push({
+        lv: String(el.dataset.lv),
+        left: r.left - canvasRect.left + scrollLeft,
+        right: r.right - canvasRect.left + scrollLeft,
+        top: r.top - canvasRect.top + scrollTop,
+        bottom: r.bottom - canvasRect.top + scrollTop,
+        cy: r.top + r.height / 2 - canvasRect.top + scrollTop,
+      });
+    });
+
+    const boxByLv = new Map(nodeBoxes.map((b) => [b.lv, b]));
+    let bypassCount = 0;
+    let maxH = h;
+
+    Object.entries(dag.cover_up).forEach(([uStr, vList]) => {
+      const uBox = boxByLv.get(String(uStr));
+      if (!uBox) return;
+      const x1 = uBox.right;
+      const y1 = uBox.cy;
+
+      (vList || []).forEach((v) => {
+        const vBox = boxByLv.get(String(v));
+        if (!vBox) return;
+        const x2 = vBox.left - 2;
+        const y2 = vBox.cy;
+        const span = Math.max(1, x2 - x1);
+
+        const obstacles = nodeBoxes.filter((b) => {
+          if (b.lv === String(uStr) || b.lv === String(v)) return false;
+          if (b.right + 4 <= x1 || b.left - 4 >= x2) return false;
+          const t1 = Math.max(0, (b.left - 4 - x1) / span);
+          const t2 = Math.min(1, (b.right + 4 - x1) / span);
+          const segY1 = y1 + (y2 - y1) * t1;
+          const segY2 = y1 + (y2 - y1) * t2;
+          const segMin = Math.min(segY1, segY2);
+          const segMax = Math.max(segY1, segY2);
+          return segMax >= b.top - 6 && segMin <= b.bottom + 6;
+        });
+
+        if (obstacles.length > 0) {
+          const minTop = Math.min(...obstacles.map((o) => o.top));
+          const maxBottom = Math.max(...obstacles.map((o) => o.bottom));
+          const avgObsCy = obstacles.reduce((s, o) => s + o.cy, 0) / obstacles.length;
+          const laneOffset = (bypassCount++) * 6;
+          let yBypass = (y1 + y2) / 2 >= avgObsCy
+            ? maxBottom + 14 + laneOffset
+            : minTop - 14 - laneOffset;
+          if (yBypass < 6) {
+            yBypass = maxBottom + 14 + laneOffset;
+          }
+          if (yBypass + 8 > maxH) {
+            maxH = Math.ceil(yBypass + 8);
+          }
+          const xStart = x1 + 10;
+          const xEnd = x2 - 12;
+          const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} `
+            + `L ${xStart.toFixed(1)} ${y1.toFixed(1)} `
+            + `L ${xStart.toFixed(1)} ${yBypass.toFixed(1)} `
+            + `L ${xEnd.toFixed(1)} ${yBypass.toFixed(1)} `
+            + `L ${xEnd.toFixed(1)} ${y2.toFixed(1)} `
+            + `L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          paths += `<path d="${d}" fill="none" stroke="${pal.border}" stroke-opacity="0.82" stroke-width="1.9" stroke-linejoin="miter" marker-end="url(#${markerId})"/>`;
+        } else {
+          paths += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${pal.border}" stroke-opacity="0.82" stroke-width="1.9" marker-end="url(#${markerId})"/>`;
+        }
+      });
+    });
+
+    if (maxH > h) {
+      svg.setAttribute("height", String(maxH));
+      svg.setAttribute("viewBox", `0 0 ${w} ${maxH}`);
+    }
+    svg.innerHTML = paths;
+  });
 }
 
 function openAbstractionModal() {
@@ -424,8 +556,8 @@ function openAbstractionModal() {
   const currentCfg = state.meta.configurations[state.cfgIdx];
   state.draftCfg = currentCfg ? [...currentCfg.cfg] : [];
   state.draftAnchorIdx = 0;
-  renderAbstractionModalContent();
   document.getElementById("abstraction-modal")?.classList.remove("hidden");
+  renderAbstractionModalContent();
 }
 
 function closeAbstractionModal() {
@@ -438,6 +570,7 @@ function renderAbstractionModalContent() {
   if (!treeEl || !sumEl || !state.meta) return;
 
   treeEl.innerHTML = buildConfigTreeHtml(state.draftCfg, true, state.draftAnchorIdx);
+  requestAnimationFrame(() => drawAbstractionDagArrows(treeEl));
 
   treeEl.querySelectorAll(".tree-lv-btn:not(:disabled)").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1352,10 +1485,13 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
       })
       .join("");
 
-    document.getElementById("insp-cfg-tree-popover").innerHTML = `
-      <div class="cfg-tree-pop-title">🎛️ Gerarchia Configurazione Attiva (γ #${cfgObj.cfg_idx})</div>
-      <div class="cfg-tree-pop-body">${buildConfigTreeHtml(cfgObj.cfg, false)}</div>
-    `;
+    const popEl = document.getElementById("insp-cfg-tree-popover");
+    if (popEl) {
+      popEl.innerHTML = `
+        <div class="cfg-tree-pop-title">🎛️ Gerarchia Configurazione Attiva (γ #${cfgObj.cfg_idx})</div>
+        <div class="cfg-tree-pop-body">${buildConfigTreeHtml(cfgObj.cfg, false)}</div>
+      `;
+    }
   }
 
   const gs = data.global_stats;
@@ -2605,6 +2741,10 @@ function bindEvents() {
   // Abstraction Tree Modal triggers
   document.getElementById("btn-open-abstraction-modal")?.addEventListener("click", openAbstractionModal);
   document.getElementById("topbar-cfg-chips")?.addEventListener("click", openAbstractionModal);
+  document.getElementById("insp-cfg-hover-wrap")?.addEventListener("mouseenter", () => {
+    const popEl = document.getElementById("insp-cfg-tree-popover");
+    if (popEl) requestAnimationFrame(() => drawAbstractionDagArrows(popEl));
+  });
   document.getElementById("btn-close-abstraction-modal")?.addEventListener("click", closeAbstractionModal);
   document.getElementById("abstraction-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "abstraction-modal") closeAbstractionModal();

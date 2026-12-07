@@ -1450,8 +1450,8 @@ body {
 
 /* Abstraction Tree Pop-up Modal */
 .modal-abstraction-xl {
-  max-width: 980px !important;
-  width: 95% !important;
+  max-width: 1120px !important;
+  width: 96% !important;
 }
 .abstraction-modal-body {
   max-height: 82vh;
@@ -1548,6 +1548,35 @@ body {
   flex-wrap: wrap;
   gap: 5px;
   flex: 1;
+}
+.dag-levels-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 18px 4px;
+}
+.dag-arrows-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.dag-columns-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  width: max-content;
+}
+.dag-depth-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px;
 }
 .tree-arrow {
   color: #94a3b8;
