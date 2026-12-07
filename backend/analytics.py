@@ -825,9 +825,10 @@ def compute_behavior_centric_distribution(
         tc_in = (sum(tc_vals[i] for i in beh_set) / s_count) if s_count > 0 else 0.0
         tc_out = (sum(tc_vals[i] for i in out_set) / len(out_set)) if out_set else 0.0
         imp = (tc_out - tc_in) if (s_count > 0 and out_set) else 0.0
-        meta = behavior_to_petri_net_and_dag(
+        graph_pack = behavior_to_petri_net_and_dag(
             pat.pattern, beh_id, cfg_label, store=store, cfg_tuple=cfg_tuple, pat=pat
-        )["description"]
+        )
+        meta = graph_pack["description"]
 
         behavior_points.append({
             "behavior_idx": b_idx,
@@ -836,6 +837,7 @@ def compute_behavior_centric_distribution(
             "short_flow": meta["short_name"],
             "objects_involved": [o["type"] for o in meta["objects_involved"]],
             "object_chips": meta["object_chips"],
+            "dag": graph_pack["dag"],
             "S": s_count,
             "support_pct": round(100.0 * s_count / max(1, store.n_executions), 2),
             "TC": round(tc_in, 2),

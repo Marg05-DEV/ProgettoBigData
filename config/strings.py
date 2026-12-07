@@ -106,10 +106,13 @@ STRINGS: Dict[str, str] = {
     "page2_search_placeholder": "Cerca ID o attività...",
     "page2_btn_compare_prefix": "⚖️ Confronta",
     "page2_col_id": "Behavior",
+    "page2_col_preview": "Anteprima",
     "page2_col_sequence_objects": "Sequenza Attività &amp; Oggetti Coinvolti",
     "page2_col_graph": "Grafo",
     "page2_btn_view_graph": "🔍 Vedi Grafo",
     "page2_empty_filtered": "Nessun Behavior corrisponde ai filtri selezionati.",
+    "page2_hover_uml_footer_left": "Anteprima UML (nodi evento &amp; flussi oggetto)",
+    "page2_hover_uml_footer_right": "Clicca la riga per aprire i dettagli →",
 
     # Definizioni scientifiche dei 4 KPI nelle intestazioni di colonna (Pagina 2 & Pop-up)
     "kpi_s_symbol": "S",

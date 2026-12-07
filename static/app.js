@@ -69,7 +69,9 @@ const state = {
   behDistChart: null,
   pieChart: null,
   inspCy: null,
+  hoverUmlCy: null,
   netCy: null,
+  netHoverUmlCy: null,
   quadrantChart: null,
   compareCyList: [],
   _isRestoringHistory: false,
@@ -890,29 +892,275 @@ function updateBehaviorsHeaderArrows() {
   });
 }
 
+function getActivityInitials(actRaw) {
+  const words = String(actRaw || "")
+    .trim()
+    .split(/[\s_\-]+/)
+    .filter(Boolean);
+  if (words.length >= 2) {
+    return words
+      .slice(0, 3)
+      .map((w) => w[0].toUpperCase())
+      .join("");
+  }
+  const single = words[0] || "EV";
+  return single.slice(0, Math.min(3, single.length)).toUpperCase();
+}
+
+function topoSortDagNodes(nodes, edges) {
+  if (!nodes.length) return [];
+  const byId = new Map(nodes.map((n) => [n.data.id, n]));
+  const inDeg = new Map(nodes.map((n) => [n.data.id, 0]));
+  const adj = new Map(nodes.map((n) => [n.data.id, []]));
+  edges.forEach((e) => {
+    const s = e.data.source;
+    const t = e.data.target;
+    if (byId.has(s) && byId.has(t) && s !== t) {
+      adj.get(s).push(t);
+      inDeg.set(t, (inDeg.get(t) || 0) + 1);
+    }
+  });
+  const queue = nodes.filter((n) => inDeg.get(n.data.id) === 0).map((n) => n.data.id);
+  const ordered = [];
+  const visited = new Set();
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (visited.has(id)) continue;
+    visited.add(id);
+    ordered.push(byId.get(id));
+    (adj.get(id) || []).forEach((nxt) => {
+      inDeg.set(nxt, inDeg.get(nxt) - 1);
+      if (inDeg.get(nxt) <= 0 && !visited.has(nxt)) queue.push(nxt);
+    });
+  }
+  nodes.forEach((n) => {
+    if (!visited.has(n.data.id)) ordered.push(n);
+  });
+  return ordered;
+}
+
+function buildMiniUmlInnerSvg(b, idPrefix = "t", maxShow = 4) {
+  const dag = b?.dag || { nodes: [], edges: [] };
+  const rawNodes = dag.nodes || [];
+  const rawEdges = dag.edges || [];
+  if (!rawNodes.length) {
+    return { inner: "", width: 40, height: 22, defs: "" };
+  }
+
+  const orderedNodes = topoSortDagNodes(rawNodes, rawEdges);
+  const shownNodes = orderedNodes.slice(0, maxShow);
+  const extraCount = orderedNodes.length - shownNodes.length;
+
+  const boxW = 34;
+  const boxH = 20;
+  const gapX = 24;
+  const padX = 6;
+  const topY = 4;
+
+  const posMap = new Map();
+  shownNodes.forEach((n, idx) => {
+    posMap.set(n.data.id, {
+      x: padX + idx * (boxW + gapX),
+      y: topY,
+      idx,
+    });
+  });
+
+  const markerDefs = [];
+  const markerSeen = new Set();
+  rawEdges.forEach((e) => {
+    const ot = String(e.data.object_type || "");
+    const pal = getObjectColor(ot);
+    const mId = `m_${idPrefix}_${b.behavior_idx}_${ot.replace(/[^a-zA-Z0-9]/g, "_")}`;
+    if (!markerSeen.has(mId)) {
+      markerSeen.add(mId);
+      markerDefs.push(
+        `<marker id="${mId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0.5 L5.5,3 L0,5.5 Z" fill="${pal.border}"/></marker>`
+      );
+    }
+  });
+
+  const pairGroups = new Map();
+  rawEdges.forEach((e) => {
+    const s = e.data.source;
+    const t = e.data.target;
+    if (!posMap.has(s) || !posMap.has(t) || s === t) return;
+    const key = s < t ? `${s}__${t}` : `${t}__${s}`;
+    if (!pairGroups.has(key)) pairGroups.set(key, []);
+    pairGroups.get(key).push(e);
+  });
+
+  let edgesSvg = "";
+  pairGroups.forEach((group) => {
+    const total = group.length;
+    group.forEach((e, gIdx) => {
+      const sPos = posMap.get(e.data.source);
+      const tPos = posMap.get(e.data.target);
+      const forward = sPos.x <= tPos.x;
+      const x1 = forward ? sPos.x + boxW : sPos.x;
+      const x2 = forward ? tPos.x - 1 : tPos.x + boxW + 1;
+      const yMid = topY + boxH / 2;
+
+      const ot = String(e.data.object_type || "");
+      const pal = getObjectColor(ot);
+      const mId = `m_${idPrefix}_${b.behavior_idx}_${ot.replace(/[^a-zA-Z0-9]/g, "_")}`;
+
+      let offset = 0;
+      if (total > 1) {
+        offset = (gIdx - (total - 1) / 2) * 10;
+      } else if (!forward) {
+        offset = 10;
+      }
+
+      if (Math.abs(offset) < 0.5) {
+        edgesSvg += `<line x1="${x1}" y1="${yMid}" x2="${x2}" y2="${yMid}" stroke="${pal.border}" stroke-width="1.5" marker-end="url(#${mId})"/>`;
+      } else {
+        const cx = (x1 + x2) / 2;
+        const cy = yMid + offset;
+        edgesSvg += `<path d="M ${x1} ${yMid} Q ${cx} ${cy} ${x2} ${yMid}" fill="none" stroke="${pal.border}" stroke-width="1.5" marker-end="url(#${mId})"/>`;
+      }
+    });
+  });
+
+  let nodesSvg = "";
+  shownNodes.forEach((n) => {
+    const p = posMap.get(n.data.id);
+    const initials = getActivityInitials(n.data.activity || n.data.label);
+    nodesSvg += `
+      <rect x="${p.x}" y="${p.y}" width="${boxW}" height="${boxH}" rx="5" fill="#1e3a8a"/>
+      <text x="${p.x + boxW / 2}" y="${p.y + 13.5}" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="800" fill="#ffffff">${escapeXml(initials)}</text>
+    `;
+
+    const allObjs = n.data.objects || [];
+    const hasMoreObjs = allObjs.length > 3;
+    const objs = allObjs.slice(0, 3);
+    const dotSpacing = 12;
+    const dotSlots = objs.length + (hasMoreObjs ? 1 : 0);
+    const totalDotsW = Math.max(0, (dotSlots - 1) * dotSpacing);
+    const startDotX = p.x + boxW / 2 - totalDotsW / 2;
+    const dotY = p.y + boxH + 7;
+
+    objs.forEach((obj, oIdx) => {
+      const pal = getObjectColor(obj.type || "");
+      const isMulti = String(obj.cardinality || "1").includes("*");
+      const dx = startDotX + oIdx * dotSpacing;
+      const sym = isMulti ? "*" : "1";
+      const textY = isMulti ? dotY + 4 : dotY + 2.8;
+      nodesSvg += `
+        <circle cx="${dx}" cy="${dotY}" r="5.2" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.3"/>
+        <text x="${dx}" y="${textY}" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="${isMulti ? 10 : 7.5}" font-weight="900" fill="${pal.text}">${sym}</text>
+      `;
+    });
+
+    if (hasMoreObjs) {
+      const mx = startDotX + objs.length * dotSpacing;
+      nodesSvg += `<text x="${mx}" y="${dotY + 2.5}" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="900" fill="#475569">…</text>`;
+    }
+  });
+
+  let totalW = padX * 2 + shownNodes.length * boxW + Math.max(0, shownNodes.length - 1) * gapX;
+  if (extraCount > 0) {
+    const lastX = padX + (shownNodes.length - 1) * (boxW + gapX) + boxW;
+    const midY = topY + boxH / 2;
+    nodesSvg += `
+      <line x1="${lastX + 2}" y1="${midY}" x2="${lastX + 14}" y2="${midY}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="2.5,2"/>
+      <text x="${lastX + 17}" y="${midY + 3.5}" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="800" fill="#475569">… +${extraCount}</text>
+    `;
+    totalW += 36;
+  }
+  const totalH = topY + boxH + 15;
+
+  return {
+    defs: markerDefs.join(""),
+    inner: `${edgesSvg}${nodesSvg}`,
+    width: totalW,
+    height: totalH,
+  };
+}
+
+function buildMiniUmlPreviewSvg(b) {
+  const res = buildMiniUmlInnerSvg(b, "tbl", 5);
+  if (!res.inner) return `<span class="muted-text">-</span>`;
+
+  return `
+    <div class="beh-mini-uml-wrap" data-bidx="${b.behavior_idx}">
+      <svg class="beh-mini-uml-svg" width="${res.width}" height="${res.height}" viewBox="0 0 ${res.width} ${res.height}">
+        <defs>${res.defs}</defs>
+        ${res.inner}
+      </svg>
+    </div>
+  `;
+}
+
+function positionUmlHoverCard(card, targetEl) {
+  const rect = targetEl.getBoundingClientRect();
+  const cardW = card.offsetWidth || 560;
+  const cardH = card.offsetHeight || 280;
+  const margin = 12;
+
+  let left = rect.left;
+  if (left + cardW > window.innerWidth - margin) {
+    left = Math.max(margin, window.innerWidth - cardW - margin);
+  }
+  let top = rect.bottom + 8;
+  if (top + cardH > window.innerHeight - margin) {
+    top = Math.max(margin, rect.top - cardH - 8);
+  }
+  card.style.left = `${Math.round(left)}px`;
+  card.style.top = `${Math.round(top)}px`;
+}
+
+function showBehUmlHoverCard(b, targetEl) {
+  const card = document.getElementById("beh-uml-hover-card");
+  const cyEl = document.getElementById("hover-uml-cy");
+  if (!card || !cyEl || !b || !b.dag) return;
+
+  document.getElementById("hover-uml-id").textContent = b.id;
+  document.getElementById("hover-uml-flow").textContent = b.short_flow || "";
+
+  card.classList.remove("hidden");
+  positionUmlHoverCard(card, targetEl);
+
+  if (state.hoverUmlCy) {
+    state.hoverUmlCy.destroy();
+    state.hoverUmlCy = null;
+  }
+
+  const elements = [...(b.dag.nodes || []), ...(b.dag.edges || [])];
+  state.hoverUmlCy = cytoscape({
+    container: cyEl,
+    elements,
+    userZoomingEnabled: false,
+    userPanningEnabled: false,
+    boxSelectionEnabled: false,
+    autoungrabify: true,
+    style: buildExplicitDagStylesheet([], [], true),
+    layout: {
+      name: "dagre",
+      rankDir: "LR",
+      nodeSep: 22,
+      rankSep: 76,
+      padding: 14,
+    },
+  });
+  state.hoverUmlCy.fit(undefined, 14);
+}
+
+function hideBehUmlHoverCard() {
+  const card = document.getElementById("beh-uml-hover-card");
+  if (card) card.classList.add("hidden");
+  if (state.hoverUmlCy) {
+    state.hoverUmlCy.destroy();
+    state.hoverUmlCy = null;
+  }
+}
+
 function renderBehaviorsTable() {
   const tbody = document.getElementById("behaviors-tbody");
   if (!state.behDistData || !tbody) return;
 
   updateBehaviorsHeaderArrows();
-
-  const pillsBar = document.getElementById("active-zones-pills-bar");
-  if (pillsBar) {
-    const zMeta = {
-      low: { lbl: "🟢 Veloci", cls: "low" },
-      mid: { lbl: "🟡 Medi", cls: "mid" },
-      high: { lbl: "🔴 Lenti", cls: "high" },
-    };
-    pillsBar.innerHTML = ["low", "mid", "high"]
-      .map((zk) => {
-        const on = state.activeBehZones.includes(zk);
-        return `<button type="button" class="band-val ${zMeta[zk].cls} p2-zone-toggle" data-zone="${zk}" style="cursor:pointer;border:1px solid currentColor;opacity:${on ? 1 : 0.35};">${zMeta[zk].lbl} ${on ? "✓" : ""}</button>`;
-      })
-      .join("");
-    pillsBar.querySelectorAll(".p2-zone-toggle").forEach((btn) => {
-      btn.addEventListener("click", () => toggleBehZone(btn.dataset.zone));
-    });
-  }
+  hideBehUmlHoverCard();
 
   const allBehs = state.behDistData.behaviors || [];
   const q = state.behSearch.trim().toLowerCase();
@@ -942,11 +1190,11 @@ function renderBehaviorsTable() {
   });
 
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;">Nessun Behavior corrisponde ai filtri selezionati.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:22px;">${STRINGS.page2_empty_filtered}</td></tr>`;
     return;
   }
 
-  const maxS = Math.max(1, ...allBehs.map((b) => b.S));
+  const behMap = new Map(allBehs.map((b) => [b.behavior_idx, b]));
   const limitReached = state.checkedBehaviorIndices.size >= 2;
 
   tbody.innerHTML = filtered
@@ -954,7 +1202,7 @@ function renderBehaviorsTable() {
       const isSel = b.behavior_idx === state.selectedBehaviorIdx;
       const isChk = state.checkedBehaviorIndices.has(b.behavior_idx);
       const disableChk = limitReached && !isChk;
-      const sBarW = Math.min(100, Math.max(5, Math.round((100 * b.S) / maxS)));
+      const sBarW = Math.min(100, Math.max(0, Math.round(Number(b.support_pct) || 0)));
       const zBadge =
         b.zone === "low"
           ? `<span class="band-val low">🟢 Veloce</span>`
@@ -993,9 +1241,14 @@ function renderBehaviorsTable() {
           } />
         </td>
         <td>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="beh-id-badge">${b.id}</span>
-            ${zBadge}
+          <div class="beh-cell-main">
+            <div class="beh-cell-id-zone">
+              <span class="beh-id-badge">${b.id}</span>
+              ${zBadge}
+            </div>
+            <div class="beh-preview-inline">
+              ${buildMiniUmlPreviewSvg(b)}
+            </div>
           </div>
         </td>
         <td>
@@ -1010,12 +1263,20 @@ function renderBehaviorsTable() {
         <td style="font-weight:700;">${formatTC(b.TC)}</td>
         <td class="muted-text">${formatTC(b.TC_comp)}</td>
         <td>${impHtml}</td>
-        <td style="text-align:center;">
-          <button class="btn btn-xs btn-primary">🔍 Vedi Grafo</button>
-        </td>
       </tr>`;
     })
     .join("");
+
+  tbody.querySelectorAll(".beh-mini-uml-wrap").forEach((wrap) => {
+    wrap.addEventListener("mouseenter", () => {
+      const bIdx = Number(wrap.dataset.bidx);
+      const beh = behMap.get(bIdx);
+      if (beh) showBehUmlHoverCard(beh, wrap);
+    });
+    wrap.addEventListener("mouseleave", () => {
+      hideBehUmlHoverCard();
+    });
+  });
 
   tbody.querySelectorAll("tr").forEach((tr) => {
     tr.addEventListener("click", (e) => {
@@ -1163,7 +1424,7 @@ function escapeXml(str) {
     .replace(/'/g, "&apos;");
 }
 
-function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
+function buildUmlClassNodeSvg(ele, sharedSet, exclSet, compact = false) {
   const actRaw = String(ele.data("activity") || ele.data("label") || "EVENTO");
   const actTitle = actRaw.toUpperCase();
   const objs = ele.data("objects") || [];
@@ -1180,11 +1441,20 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
   }
 
   const maxObjLen = Math.max(...rows.map((o) => String(o.display || o.type || "").length), 8);
-  const w = Math.max(220, Math.min(335, Math.max(actTitle.length * 8.5 + 32, maxObjLen * 7.3 + 128)));
-  const headerH = 34;
-  const rowH = 27;
-  const padBottom = 6;
+  const w = compact
+    ? Math.max(168, Math.min(248, Math.max(actTitle.length * 6.8 + 24, maxObjLen * 5.9 + 96)))
+    : Math.max(220, Math.min(335, Math.max(actTitle.length * 8.5 + 32, maxObjLen * 7.3 + 128)));
+  const headerH = compact ? 26 : 34;
+  const rowH = compact ? 21 : 27;
+  const padBottom = compact ? 4 : 6;
   const h = headerH + rows.length * rowH + padBottom;
+
+  const titleFontSize = compact ? 10 : 12.5;
+  const titleY = compact ? 16.5 : 22;
+  const objFontSize = compact ? 9.5 : 11.5;
+  const cardFontSize = compact ? 8.5 : 10.5;
+  const cardW = compact ? 58 : 72;
+  const cardRightPad = compact ? 66 : 82;
 
   let rowsSvg = "";
   rows.forEach((obj, i) => {
@@ -1199,21 +1469,26 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
     const sepLine =
       i > 0 ? `<line x1="8" y1="${ry}" x2="${w - 8}" y2="${ry}" stroke="#e2e8f0" stroke-width="1"/>` : "";
 
-    const pillW = Math.min(w - 98, Math.max(58, oDisp.length * 7.1 + 24));
+    const pillW = Math.min(w - (cardRightPad + 14), Math.max(compact ? 46 : 58, oDisp.length * (compact ? 5.8 : 7.1) + 20));
+    const pillH = compact ? 15 : 19;
+    const pillY = ry + (compact ? 3 : 4);
+    const dotR = compact ? 3 : 3.8;
+    const dotY = ry + rowH / 2;
+    const textY = ry + (compact ? 13.5 : 17.5);
     rowsSvg += `
       ${sepLine}
-      <rect x="10" y="${ry + 4}" width="${pillW}" height="19" rx="5" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.4"/>
-      <circle cx="19" cy="${ry + 13.5}" r="3.8" fill="${pal.border}"/>
-      <text x="27" y="${ry + 17.5}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="${pal.text}">${escapeXml(oDisp)}</text>
-      <rect x="${w - 82}" y="${ry + 4.5}" width="72" height="18" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
-      <text x="${w - 46}" y="${ry + 17}" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#334155">${escapeXml(cardText)}</text>
+      <rect x="8" y="${pillY}" width="${pillW}" height="${pillH}" rx="4.5" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.3"/>
+      <circle cx="16" cy="${dotY}" r="${dotR}" fill="${pal.border}"/>
+      <text x="23" y="${textY}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="${objFontSize}" font-weight="700" fill="${pal.text}">${escapeXml(oDisp)}</text>
+      <rect x="${w - cardRightPad}" y="${pillY}" width="${cardW}" height="${pillH}" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="${w - cardRightPad + cardW / 2}" y="${textY}" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="${cardFontSize}" font-weight="700" fill="#334155">${escapeXml(cardText)}</text>
     `;
   });
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
     <rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="8" fill="#ffffff" stroke="${cardBorder}" stroke-width="2.5"/>
     <path d="M 1.5 9.5 Q 1.5 1.5 9.5 1.5 L ${w - 9.5} 1.5 Q ${w - 1.5} 1.5 ${w - 1.5} 9.5 L ${w - 1.5} ${headerH} L 1.5 ${headerH} Z" fill="${headerBg}"/>
-    <text x="${w / 2}" y="22" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" letter-spacing="0.4">${escapeXml(actTitle)}</text>
+    <text x="${w / 2}" y="${titleY}" text-anchor="middle" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="${titleFontSize}" font-weight="800" fill="#ffffff" letter-spacing="0.4">${escapeXml(actTitle)}</text>
     <line x1="1.5" y1="${headerH}" x2="${w - 1.5}" y2="${headerH}" stroke="${cardBorder}" stroke-width="2"/>
     ${rowsSvg}
   </svg>`;
@@ -1225,7 +1500,7 @@ function buildUmlClassNodeSvg(ele, sharedSet, exclSet) {
   };
 }
 
-function buildExplicitDagStylesheet(sharedActs = [], exclActs = []) {
+function buildExplicitDagStylesheet(sharedActs = [], exclActs = [], compact = false) {
   const sharedSet = new Set(sharedActs);
   const exclSet = new Set(exclActs);
 
@@ -1237,19 +1512,19 @@ function buildExplicitDagStylesheet(sharedActs = [], exclActs = []) {
         label: "",
         width: (ele) => {
           if (!ele.scratch("_umlSvg")) {
-            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet));
+            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet, compact));
           }
           return ele.scratch("_umlSvg").width;
         },
         height: (ele) => {
           if (!ele.scratch("_umlSvg")) {
-            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet));
+            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet, compact));
           }
           return ele.scratch("_umlSvg").height;
         },
         "background-image": (ele) => {
           if (!ele.scratch("_umlSvg")) {
-            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet));
+            ele.scratch("_umlSvg", buildUmlClassNodeSvg(ele, sharedSet, exclSet, compact));
           }
           return ele.scratch("_umlSvg").uri;
         },
@@ -1262,11 +1537,19 @@ function buildExplicitDagStylesheet(sharedActs = [], exclActs = []) {
       selector: "edge",
       style: {
         "curve-style": "bezier",
-        "control-point-step-size": 54,
+        "control-point-step-size": compact ? 42 : 54,
         "target-arrow-shape": "triangle",
-        "arrow-scale": 1.15,
-        label: "data(label)",
-        "font-size": "11px",
+        "arrow-scale": compact ? 1.0 : 1.15,
+        label: compact
+          ? (ele) => {
+              const raw = String(ele.data("label") || "");
+              const m = raw.match(/\[[^\]]+\]/);
+              if (m) return m[0];
+              const card = ele.data("cardinality");
+              return card ? `[${card}]` : raw;
+            }
+          : "data(label)",
+        "font-size": compact ? "9.5px" : "11px",
         "font-weight": "bold",
         color: (ele) => getObjectColor(ele.data("object_type")).text,
         "text-background-color": (ele) => getObjectColor(ele.data("object_type")).bg,
@@ -1536,27 +1819,62 @@ function escapeXmlForSvg(str) {
     .replace(/'/g, "&apos;");
 }
 
-function buildNavNodePreviewSvg(nb, isWorse) {
-  const isZero = Boolean(nb.no_co_occurrence);
-  const stroke = isZero ? "#cbd5e1" : isWorse ? "#fca5a5" : "#93c5fd";
-  const fill = isZero ? "#f8fafc" : isWorse ? "#fef2f2" : "#eff6ff";
-  const txtColor = isZero ? "#64748b" : isWorse ? "#b91c1c" : "#1d4ed8";
+function buildFocalNodeSvg(beh, opts = {}) {
+  const { isCenter = false, isNav = false, navNb = null, isWorse = false } = opts;
+  const mini = buildMiniUmlInnerSvg(beh, isCenter ? "fc" : "fn", 4);
+  const minW = isNav && !isCenter ? 210 : 156;
+  const w = Math.max(minW, mini.width + 20);
+  const topHeaderH = 22;
+  const miniOffsetY = topHeaderH + 2;
+  const kpiH = isNav && !isCenter && navNb ? 26 : 0;
+  const h = miniOffsetY + mini.height + kpiH + 6;
 
-  let text = "";
-  if (isZero) {
-    text = "0 PE · mai insieme";
-  } else {
-    const tcStr = formatTC(nb.combined_tc);
-    let deltaStr = "";
-    if (nb.tc_delta !== null && nb.tc_delta !== undefined) {
-      const sign = nb.tc_delta > 0 ? "+" : "";
-      deltaStr = ` (${sign}${formatTC(nb.tc_delta)})`;
+  const titleText = isCenter ? `🎯 ${beh.id}` : `${beh.id}`;
+  const titleBg = isCenter ? "#dbeafe" : "#f1f5f9";
+  const titleColor = isCenter ? "#1e40af" : "#0f172a";
+
+  const miniOffsetX = Math.round((w - mini.width) / 2);
+
+  let kpiSvg = "";
+  if (isNav && !isCenter && navNb) {
+    const isZero = Boolean(navNb.no_co_occurrence);
+    const stroke = isZero ? "#cbd5e1" : isWorse ? "#fca5a5" : "#93c5fd";
+    const fill = isZero ? "#f8fafc" : isWorse ? "#fef2f2" : "#eff6ff";
+    const txtColor = isZero ? "#64748b" : isWorse ? "#b91c1c" : "#1d4ed8";
+
+    let text = "";
+    if (isZero) {
+      text = "0 PE · mai insieme";
+    } else {
+      const tcStr = formatTC(navNb.combined_tc);
+      let deltaStr = "";
+      if (navNb.tc_delta !== null && navNb.tc_delta !== undefined) {
+        const sign = navNb.tc_delta > 0 ? "+" : "";
+        deltaStr = ` (${sign}${formatTC(navNb.tc_delta)})`;
+      }
+      text = `${navNb.co_pe} PE · TC ${tcStr}${deltaStr}`;
     }
-    text = `${nb.co_pe} PE · TC ${tcStr}${deltaStr}`;
+
+    const ky = miniOffsetY + mini.height + 2;
+    kpiSvg = `
+      <rect x="8" y="${ky}" width="${w - 16}" height="21" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
+      <text x="${w / 2}" y="${ky + 14}" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9.8" font-weight="700" fill="${txtColor}" text-anchor="middle">${escapeXml(text)}</text>
+    `;
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="210" height="64"><rect x="8" y="34" width="194" height="22" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><text x="105" y="48.5" font-family="system-ui,-apple-system,sans-serif" font-size="10" font-weight="700" fill="${txtColor}" text-anchor="middle">${escapeXmlForSvg(text)}</text></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs>${mini.defs}</defs>
+    <rect x="6" y="4" width="54" height="16" rx="4" fill="${titleBg}"/>
+    <text x="33" y="15.5" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="800" fill="${titleColor}" text-anchor="middle">${escapeXml(titleText)}</text>
+    <g transform="translate(${miniOffsetX}, ${miniOffsetY})">${mini.inner}</g>
+    ${kpiSvg}
+  </svg>`;
+
+  return {
+    uri: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`,
+    width: w,
+    height: h,
+  };
 }
 
 function updateNetNavUi() {
@@ -1723,11 +2041,14 @@ function renderBehaviorNetworkGraph(data) {
 
   const elements = [];
   const nCount = topNeighbors.length;
-  const rowStepY = 100;
+  const rowStepY = isNav ? 114 : 92;
   const totalSpanY = Math.max(0, (nCount - 1) * rowStepY);
-  const centerX = 140;
-  const neighborX = 650;
+  const centerX = 150;
+  const neighborX = 680;
   const midY = 260;
+
+  const behByIdx = new Map(behs.map((b) => [b.behavior_idx, b]));
+  const centerNodeSvg = buildFocalNodeSvg(centerBeh, { isCenter: true, isNav: false });
 
   elements.push({
     data: {
@@ -1739,7 +2060,10 @@ function renderBehaviorNetworkGraph(data) {
       short_flow: centerBeh.short_flow,
       S: centerBeh.S,
       TC: centerBeh.TC,
-      label: `🎯 ${centerBeh.id}`,
+      node_svg: centerNodeSvg.uri,
+      node_w: centerNodeSvg.width,
+      node_h: centerNodeSvg.height,
+      label: "",
     },
     position: { x: centerX, y: midY },
   });
@@ -1749,7 +2073,17 @@ function renderBehaviorNetworkGraph(data) {
     const ny = startY + idx * rowStepY;
     const isZero = Boolean(nb.no_co_occurrence);
     const isWorse = !isZero && nb.combined_tc !== null && nb.combined_tc > baselineTc;
-    const previewSvg = isNav ? buildNavNodePreviewSvg(nb, isWorse) : "";
+    const nbBeh = behByIdx.get(nb.neighbor_idx) || {
+      behavior_idx: nb.neighbor_idx,
+      id: nb.neighbor_id,
+      dag: null,
+    };
+    const nbNodeSvg = buildFocalNodeSvg(nbBeh, {
+      isCenter: false,
+      isNav,
+      navNb: isNav ? nb : null,
+      isWorse,
+    });
 
     elements.push({
       data: {
@@ -1767,8 +2101,10 @@ function renderBehaviorNetworkGraph(data) {
         combined_tc: nb.combined_tc,
         tc_delta: nb.tc_delta !== undefined ? nb.tc_delta : null,
         no_co_occurrence: isZero,
-        preview_svg: previewSvg,
-        label: `${nb.neighbor_id}`,
+        node_svg: nbNodeSvg.uri,
+        node_w: nbNodeSvg.width,
+        node_h: nbNodeSvg.height,
+        label: "",
       },
       position: { x: neighborX, y: ny },
     });
@@ -1799,14 +2135,13 @@ function renderBehaviorNetworkGraph(data) {
         selector: "node[?is_center]",
         style: {
           shape: "round-rectangle",
-          width: 118,
-          height: 46,
-          label: "data(label)",
-          "text-valign": "center",
-          "text-halign": "center",
-          "font-size": "14px",
-          "font-weight": "bold",
-          color: "#0f172a",
+          width: "data(node_w)",
+          height: "data(node_h)",
+          label: "",
+          "background-image": "data(node_svg)",
+          "background-fit": "none",
+          "background-position-x": "50%",
+          "background-position-y": "50%",
           "background-color": "#eff6ff",
           "border-width": (ele) => (ele.data("is_compare_picked") ? 5 : 3),
           "border-color": (ele) => (ele.data("is_compare_picked") ? "#7c3aed" : "#2563eb"),
@@ -1816,19 +2151,13 @@ function renderBehaviorNetworkGraph(data) {
         selector: "node[!is_center]",
         style: {
           shape: "round-rectangle",
-          width: (ele) => (ele.data("is_nav_mode") ? 210 : 96),
-          height: (ele) => (ele.data("is_nav_mode") ? 64 : 42),
-          label: "data(label)",
-          "text-valign": (ele) => (ele.data("is_nav_mode") ? "top" : "center"),
-          "text-halign": "center",
-          "text-margin-y": (ele) => (ele.data("is_nav_mode") ? 24 : 0),
-          "font-size": "13.5px",
-          "font-weight": "bold",
-          color: "#0f172a",
-          "background-image": (ele) => (ele.data("is_nav_mode") ? ele.data("preview_svg") : "none"),
+          width: "data(node_w)",
+          height: "data(node_h)",
+          label: "",
+          "background-image": "data(node_svg)",
           "background-fit": "none",
           "background-position-x": "50%",
-          "background-position-y": "0%",
+          "background-position-y": "50%",
           "background-color": "#ffffff",
           "border-width": (ele) => (ele.data("is_compare_picked") ? 4.5 : 2),
           "border-color": (ele) => (ele.data("is_compare_picked") ? "#7c3aed" : "#64748b"),
@@ -1866,45 +2195,83 @@ function renderBehaviorNetworkGraph(data) {
   attachZoomToolbar(container.parentElement || container, cy);
 
   const tooltip = document.getElementById("net-hover-tooltip");
+  const hoverHeaderEl = document.getElementById("net-hover-header");
+  const hoverUmlWrap = document.getElementById("net-hover-uml-wrap");
+  const hoverUmlCyEl = document.getElementById("net-hover-uml-cy");
+  const hoverHintEl = document.getElementById("net-hover-hint");
+
+  const destroyNetHoverUml = () => {
+    if (state.netHoverUmlCy) {
+      state.netHoverUmlCy.destroy();
+      state.netHoverUmlCy = null;
+    }
+  };
 
   cy.on("mouseover", "node", (evt) => {
     const d = evt.target.data();
-    if (!tooltip) return;
+    if (!tooltip || !hoverHeaderEl || !hoverHintEl) return;
+
     if (state.netCompareMode && !state.netNavMode) {
-      tooltip.innerHTML = `
-        <div style="font-weight:800;font-size:13px;">⚖️ ${d.id} — ${d.short_flow}</div>
-        <div style="margin-top:3px;">👉 Clicca per selezionare/deselezionare per il confronto (max 2)</div>
-      `;
+      hoverHeaderEl.innerHTML = `<div style="font-weight:800;font-size:13px;">⚖️ ${d.id} — ${d.short_flow}</div>`;
+      hoverHintEl.innerHTML = `👉 Clicca per selezionare/deselezionare per il confronto (max 2)`;
     } else if (d.is_center) {
-      tooltip.innerHTML = `
+      hoverHeaderEl.innerHTML = `
         <div style="font-weight:800;font-size:13px;">🎯 Behavior Centrale: ${d.id}</div>
         <div style="color:#cbd5e1;">${d.short_flow}</div>
-        <div style="margin-top:3px;">${STRINGS.page3_nav_tooltip_center_hint}</div>
       `;
+      hoverHintEl.innerHTML = STRINGS.page3_nav_tooltip_center_hint;
     } else if (d.is_nav_mode) {
       const desc = d.no_co_occurrence
         ? STRINGS.page3_nav_tooltip_zero_desc
         : `Nel percorso attuale: <strong>${d.confidence_pct}%</strong> (${d.co_pe} PE) · Nuovo TC: <strong>${formatTC(d.combined_tc)}</strong>`;
-      tooltip.innerHTML = `
+      hoverHeaderEl.innerHTML = `
         <div style="font-weight:800;font-size:13px;">🧭 Candidato: ${d.id}</div>
         <div style="color:#cbd5e1;">${desc}</div>
-        <div style="margin-top:3px;">${STRINGS.page3_nav_tooltip_candidate_hint}</div>
       `;
+      hoverHintEl.innerHTML = STRINGS.page3_nav_tooltip_candidate_hint;
     } else {
       const desc = d.no_co_occurrence
         ? `Non si verifica mai insieme a ${centerBeh.id} (<strong>0%</strong> · 0 PE)`
         : `Insieme a ${centerBeh.id} nel <strong>${d.confidence_pct}%</strong> dei casi (${d.co_pe} PE)`;
-      tooltip.innerHTML = `
+      hoverHeaderEl.innerHTML = `
         <div style="font-weight:800;font-size:13px;">🔗 Behavior Collegato: ${d.id}</div>
         <div style="color:#cbd5e1;">${desc}</div>
-        <div style="margin-top:3px;">👉 <strong>Clicca</strong> per portarlo al centro del Grafo Focale</div>
       `;
+      hoverHintEl.innerHTML = `👉 <strong>Clicca</strong> per portarlo al centro del Grafo Focale`;
     }
+
     tooltip.classList.remove("hidden");
+
+    const behObj = behByIdx.get(Number(d.behavior_idx));
+    if (hoverUmlWrap && hoverUmlCyEl && behObj && behObj.dag) {
+      hoverUmlWrap.classList.remove("hidden");
+      destroyNetHoverUml();
+      const umlElems = [...(behObj.dag.nodes || []), ...(behObj.dag.edges || [])];
+      state.netHoverUmlCy = cytoscape({
+        container: hoverUmlCyEl,
+        elements: umlElems,
+        userZoomingEnabled: false,
+        userPanningEnabled: false,
+        boxSelectionEnabled: false,
+        autoungrabify: true,
+        style: buildExplicitDagStylesheet([], [], true),
+        layout: {
+          name: "dagre",
+          rankDir: "LR",
+          nodeSep: 20,
+          rankSep: 76,
+          padding: 10,
+        },
+      });
+      state.netHoverUmlCy.fit(undefined, 10);
+    } else if (hoverUmlWrap) {
+      hoverUmlWrap.classList.add("hidden");
+    }
   });
 
   cy.on("mouseout", "node", () => {
     tooltip?.classList.add("hidden");
+    destroyNetHoverUml();
   });
 
   cy.on("tap", "node", (evt) => {
@@ -2430,12 +2797,6 @@ function bindEvents() {
   document.getElementById("btn-net-launch-compare")?.addEventListener("click", () => {
     if (state.netCompareSelected.length === 2) {
       runBehaviorComparison(state.netCompareSelected);
-    }
-  });
-
-  document.getElementById("btn-inspect-focal-beh")?.addEventListener("click", () => {
-    if (state.focalBehaviorIdx !== null) {
-      openBehaviorPopup(state.focalBehaviorIdx, true);
     }
   });
 
