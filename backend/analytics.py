@@ -1294,7 +1294,7 @@ def compute_behavior_navigation_step(
         }
         if co_pe > 0:
             top_neighbors.append(entry)
-        flop_neighbors.append(entry)
+            flop_neighbors.append(entry)
 
     top_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"]), reverse=True)
     flop_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"], -x["S"]))

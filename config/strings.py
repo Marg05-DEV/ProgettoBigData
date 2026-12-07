@@ -217,6 +217,8 @@ STRINGS: Dict[str, str] = {
     "page3_bubble_legend_q2": "🚀 Pilastri Veloci",
     "page3_bubble_legend_q4": "⚠️ Anomalie",
     "page3_bubble_legend_q3": "💡 Rapidi Rari",
+    "page3_nav_leaf_title": "🏁 Fine ramo raggiunta",
+    "page3_nav_leaf_desc": "Nessun altro Behavior co-occorre con tutte le scelte fatte finora in questo percorso. Usa la barra sopra per tornare a un passo precedente o aprire il Riepilogo Passi.",
 
     # Etichette dei 4 quadranti e assi sul canvas Chart.js (usate in app.js)
     "page3_canvas_q_fast_pillars": "🚀 PILASTRI VELOCI (Frequenti & Rapidi)",

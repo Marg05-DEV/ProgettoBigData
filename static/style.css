@@ -1024,6 +1024,21 @@ body {
   box-shadow: var(--shadow-md);
 }
 
+.net-nav-leaf-msg {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  z-index: 20;
+  max-width: calc(100% - 210px);
+  background: #f8fafc;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 10px;
+  padding: 9px 14px;
+  color: #0f172a;
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+}
+
 /* TAB 3: ABSTRACTIONS */
 .abstraction-hierarchies-bar {
   display: grid;

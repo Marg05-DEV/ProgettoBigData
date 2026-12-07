@@ -1555,7 +1555,7 @@ function buildNavNodePreviewSvg(nb, isWorse) {
     text = `${nb.co_pe} PE · TC ${tcStr}${deltaStr}`;
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="210" height="72"><rect x="8" y="42" width="194" height="22" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><text x="105" y="56.5" font-family="system-ui,-apple-system,sans-serif" font-size="10" font-weight="700" fill="${txtColor}" text-anchor="middle">${escapeXmlForSvg(text)}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="210" height="64"><rect x="8" y="34" width="194" height="22" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><text x="105" y="48.5" font-family="system-ui,-apple-system,sans-serif" font-size="10" font-weight="700" fill="${txtColor}" text-anchor="middle">${escapeXmlForSvg(text)}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
@@ -1718,6 +1718,11 @@ function renderBehaviorNetworkGraph(data) {
   const filteredNeighbors = rawNeighbors.filter((nb) => allowedZones.has(nb.zone));
   const topNeighbors = filteredNeighbors.slice(0, state.focalTopN || 5);
 
+  const leafMsgEl = document.getElementById("net-nav-leaf-msg");
+  if (leafMsgEl) {
+    leafMsgEl.classList.toggle("hidden", !(isNav && topNeighbors.length === 0));
+  }
+
   const elements = [];
   const nCount = topNeighbors.length;
   const rowStepY = 100;
@@ -1736,7 +1741,7 @@ function renderBehaviorNetworkGraph(data) {
       short_flow: centerBeh.short_flow,
       S: centerBeh.S,
       TC: centerBeh.TC,
-      label: `🎯 ${centerBeh.id}\n${centerBeh.short_flow}`,
+      label: `🎯 ${centerBeh.id}`,
     },
     position: { x: centerX, y: midY },
   });
@@ -1765,7 +1770,7 @@ function renderBehaviorNetworkGraph(data) {
         tc_delta: nb.tc_delta !== undefined ? nb.tc_delta : null,
         no_co_occurrence: isZero,
         preview_svg: previewSvg,
-        label: `${nb.neighbor_id}\n${nb.short_flow}`,
+        label: `${nb.neighbor_id}`,
       },
       position: { x: neighborX, y: ny },
     });
@@ -1796,14 +1801,12 @@ function renderBehaviorNetworkGraph(data) {
         selector: "node[?is_center]",
         style: {
           shape: "round-rectangle",
-          width: 210,
-          height: 56,
+          width: 118,
+          height: 46,
           label: "data(label)",
           "text-valign": "center",
           "text-halign": "center",
-          "text-wrap": "wrap",
-          "text-max-width": "195px",
-          "font-size": "12px",
+          "font-size": "14px",
           "font-weight": "bold",
           color: "#0f172a",
           "background-color": (ele) => {
@@ -1826,15 +1829,13 @@ function renderBehaviorNetworkGraph(data) {
         selector: "node[!is_center]",
         style: {
           shape: "round-rectangle",
-          width: (ele) => (ele.data("is_nav_mode") ? 210 : 195),
-          height: (ele) => (ele.data("is_nav_mode") ? 72 : 50),
+          width: (ele) => (ele.data("is_nav_mode") ? 210 : 96),
+          height: (ele) => (ele.data("is_nav_mode") ? 64 : 42),
           label: "data(label)",
           "text-valign": (ele) => (ele.data("is_nav_mode") ? "top" : "center"),
           "text-halign": "center",
-          "text-margin-y": (ele) => (ele.data("is_nav_mode") ? 28 : 0),
-          "text-wrap": "wrap",
-          "text-max-width": (ele) => (ele.data("is_nav_mode") ? "192px" : "182px"),
-          "font-size": "11px",
+          "text-margin-y": (ele) => (ele.data("is_nav_mode") ? 24 : 0),
+          "font-size": "13.5px",
           "font-weight": "bold",
           color: "#0f172a",
           "background-image": (ele) => (ele.data("is_nav_mode") ? ele.data("preview_svg") : "none"),
@@ -1951,6 +1952,7 @@ function renderBehaviorNetworkGraph(data) {
     if (d.is_center) {
       openBehaviorPopup(bIdx, true);
     } else if (state.netNavMode) {
+      if (d.no_co_occurrence) return;
       loadNavigationStep([...state.netNavPath, bIdx]);
     } else {
       setFocalBehavior(bIdx);
