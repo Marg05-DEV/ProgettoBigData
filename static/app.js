@@ -614,7 +614,23 @@ function renderAbstractionModalContent() {
 
   const isCurrent = matched.cfg_idx === state.cfgIdx;
 
+  const allCfgs = state.meta.configurations || [];
+  const cfgOptionsHtml = allCfgs
+    .map((c) => {
+      const compPct = (Number(c.compression || 0) * 100).toFixed(1);
+      const redPct = (Number(c.reduction || 0) * 100).toFixed(1);
+      const emptyTag = c.n_behaviors === 0 ? " [0 Beh]" : "";
+      return `<option value="${c.cfg_idx}" ${c.cfg_idx === matched.cfg_idx ? "selected" : ""} ${
+        c.n_behaviors === 0 ? "disabled" : ""
+      }>γ #${c.cfg_idx} (${c.cfg.join(", ")}) — ${c.n_behaviors} Beh | K=${c.K} | Comp ${compPct}% | Rid ${redPct}%${emptyTag}</option>`;
+    })
+    .join("");
+
   sumEl.innerHTML = `
+    <div class="abs-cfg-dropdown-bar">
+      <label class="abs-cfg-dropdown-label" for="abs-cfg-dropdown">Selezione rapida (anteprima KPI):</label>
+      <select id="abs-cfg-dropdown" class="abs-cfg-select">${cfgOptionsHtml}</select>
+    </div>
     <div class="abs-summary-card">
       <div class="abs-summary-top">
         <div>
@@ -647,6 +663,15 @@ function renderAbstractionModalContent() {
       </div>
     </div>
   `;
+
+  document.getElementById("abs-cfg-dropdown")?.addEventListener("change", (e) => {
+    const chosenIdx = Number(e.target.value);
+    const chosen = allCfgs.find((c) => c.cfg_idx === chosenIdx);
+    if (chosen) {
+      state.draftCfg = [...chosen.cfg];
+      renderAbstractionModalContent();
+    }
+  });
 
   document.getElementById("btn-apply-abstraction-cfg")?.addEventListener("click", () => {
     if (matched.cfg_idx !== state.cfgIdx) {
@@ -1241,6 +1266,16 @@ function positionUmlHoverCard(card, targetEl) {
   }
   card.style.left = `${Math.round(left)}px`;
   card.style.top = `${Math.round(top)}px`;
+}
+
+function findBehaviorByIdx(bIdx) {
+  const idx = Number(bIdx);
+  if (Number.isNaN(idx)) return null;
+  const fromDist = state.behDistData?.behaviors?.find((x) => x.behavior_idx === idx);
+  if (fromDist && fromDist.dag) return fromDist;
+  const fromVis = state.visualData?.behaviors?.find((x) => x.behavior_idx === idx);
+  if (fromVis && fromVis.dag) return fromVis;
+  return fromDist || fromVis || null;
 }
 
 function showBehUmlHoverCard(b, targetEl) {
@@ -2106,11 +2141,22 @@ function openNavStepsModal() {
     .map((s, idx) => {
       const isCurrent = idx === steps.length - 1;
       let filterHtml = "";
+      let rowAttr = "";
       if (s.is_root) {
         filterHtml = `<strong>${STRINGS.modal_nav_steps_root_label}</strong><div style="font-size:11px;color:#64748b;">${STRINGS.modal_nav_steps_root_desc}</div>`;
       } else {
         cumLabels.push(s.behavior_id);
-        filterHtml = `<strong>${cumLabels.join(" ∧ ")}</strong><div style="font-size:11px;color:#64748b;">+${s.behavior_id}: ${s.short_flow}</div>`;
+        const beh = findBehaviorByIdx(s.behavior_idx);
+        const miniSvg = beh && beh.dag ? `<div class="nav-step-mini-uml">${buildMiniUmlPreviewSvg(beh)}</div>` : "";
+        filterHtml = `
+          <div class="nav-step-filter-cell">
+            <div class="nav-step-filter-text">
+              <strong>${cumLabels.join(" ∧ ")}</strong>
+              <div style="font-size:11px;color:#64748b;">+${s.behavior_id}: ${s.short_flow}</div>
+            </div>
+            ${miniSvg}
+          </div>`;
+        rowAttr = ` data-bidx="${s.behavior_idx}"`;
       }
 
       let deltaHtml = `<span class="nav-delta-neutral">—</span>`;
@@ -2124,7 +2170,7 @@ function openNavStepsModal() {
       }
 
       return `
-        <tr class="${isCurrent ? "nav-step-current" : ""}">
+        <tr class="${isCurrent ? "nav-step-current" : ""}"${rowAttr}>
           <td><strong>#${s.step}</strong></td>
           <td>${filterHtml}</td>
           <td><strong>${s.pe_count}</strong> <span style="color:#64748b;font-size:11px;">(${s.pe_pct}%)</span></td>
@@ -2135,10 +2181,22 @@ function openNavStepsModal() {
     })
     .join("");
 
+  tbody.querySelectorAll("tr[data-bidx]").forEach((tr) => {
+    tr.addEventListener("mouseenter", () => {
+      const beh = findBehaviorByIdx(tr.dataset.bidx);
+      const anchor = tr.querySelector(".beh-mini-uml-wrap") || tr;
+      if (beh) showBehUmlHoverCard(beh, anchor);
+    });
+    tr.addEventListener("mouseleave", () => {
+      hideBehUmlHoverCard();
+    });
+  });
+
   modal.classList.remove("hidden");
 }
 
 function closeNavStepsModal() {
+  hideBehUmlHoverCard();
   document.getElementById("nav-steps-modal")?.classList.add("hidden");
 }
 
@@ -2481,10 +2539,11 @@ function renderQuadrantBubbleChart(data) {
   const axisMinX = Math.max(0, minX - spanX * 0.1);
   const axisMaxX = maxX + spanX * 0.1;
 
-  const minY = allY.length ? Math.min(...allY) : 1;
+  const minY = allY.length ? Math.min(...allY) : 0;
   const maxY = allY.length ? Math.max(...allY) : 100;
-  const axisMinY = Math.max(1, Math.floor(minY * 0.8));
-  const axisMaxY = Math.ceil(maxY * 1.18);
+  const spanY = Math.max(1, maxY - minY);
+  const axisMinY = Math.max(0, Math.floor(minY - spanY * 0.1));
+  const axisMaxY = Math.ceil(maxY + spanY * 0.12);
 
   const quadrantBgPlugin = {
     id: "quadrantBackgrounds",
@@ -2598,6 +2657,12 @@ function renderQuadrantBubbleChart(data) {
   );
   const borderWidths = bubbles.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6));
 
+  let hoveredBubbleIdx = null;
+  canvas.onmouseleave = () => {
+    hoveredBubbleIdx = null;
+    hideBehUmlHoverCard();
+  };
+
   state.quadrantChart = new Chart(ctx, {
     type: "bubble",
     data: {
@@ -2616,6 +2681,43 @@ function renderQuadrantBubbleChart(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      onHover: (_e, els) => {
+        canvas.style.cursor = els && els.length ? "pointer" : "default";
+        if (!els || !els.length) {
+          if (hoveredBubbleIdx !== null) {
+            hoveredBubbleIdx = null;
+            hideBehUmlHoverCard();
+          }
+          return;
+        }
+        const el = els[0];
+        const bPoint = bubbles[el.index];
+        const beh = bPoint ? findBehaviorByIdx(bPoint.behavior_idx) : null;
+        if (!beh || !beh.dag) {
+          if (hoveredBubbleIdx !== null) {
+            hoveredBubbleIdx = null;
+            hideBehUmlHoverCard();
+          }
+          return;
+        }
+        if (hoveredBubbleIdx !== beh.behavior_idx) {
+          hoveredBubbleIdx = beh.behavior_idx;
+          const cRect = canvas.getBoundingClientRect();
+          const ptX = cRect.left + el.element.x;
+          const ptY = cRect.top + el.element.y;
+          const virtualAnchor = {
+            getBoundingClientRect: () => ({
+              left: ptX - 12,
+              right: ptX + 12,
+              top: ptY - 12,
+              bottom: ptY + 12,
+              width: 24,
+              height: 24,
+            }),
+          };
+          showBehUmlHoverCard(beh, virtualAnchor);
+        }
+      },
       onClick: (_e, els) => {
         if (!els || !els.length) return;
         const b = bubbles[els[0].index];
@@ -2674,12 +2776,12 @@ function renderQuadrantBubbleChart(data) {
           grid: { display: false },
         },
         y: {
-          type: "logarithmic",
+          type: "linear",
           min: axisMinY,
           max: axisMaxY,
           title: {
             display: true,
-            text: S("page3_canvas_y_axis", "Supporto (S) ➔ Più in alto = Più frequente") + " [Scala Log]",
+            text: S("page3_canvas_y_axis", "Supporto (S) ➔ Più in alto = Più frequente"),
             font: { size: 11.5, weight: "bold" },
           },
           ticks: {
