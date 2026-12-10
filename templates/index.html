@@ -24,13 +24,16 @@
       </div>
     </div>
 
-    <!-- HORIZONTAL TABS (2 main views, synced with Browser History Back/Forward) -->
+    <!-- HORIZONTAL TABS (3 main views, synced with Browser History Back/Forward) -->
     <nav class="main-tabs-nav">
       <button class="main-tab-btn active" data-tab="tab-behaviors">
         {{ s.nav_tab1_label | safe }}
       </button>
       <button class="main-tab-btn" data-tab="tab-visual">
-        {{ s.nav_tab2_label | safe }}
+        🕸️ 2. Esplorazione &amp; Relazioni
+      </button>
+      <button class="main-tab-btn" data-tab="tab-strategic">
+        🎯 3. Mappa Strategica
       </button>
     </nav>
 
@@ -231,13 +234,10 @@
     </section>
 
     <!-- =====================================================================
-         PAGINA 3: MAPPA VISIVA & RELAZIONI TRA BEHAVIORS
+         PAGINA 2: ESPLORAZIONE & RELAZIONI TRA BEHAVIORS (FULL WIDTH)
          ===================================================================== -->
     <section id="tab-visual" class="tab-view hidden">
-      <div class="visual-analysis-grid">
-
-        <!-- LEFT CARD: FOCAL EGO-NETWORK GRAPH -->
-        <div class="panel-card">
+      <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
               <h2 class="card-title">{{ s.page3_focal_title | safe }}</h2>
@@ -255,12 +255,6 @@
                 <input type="range" id="input-focal-topn" class="range-slider range-slider-sm" min="2" max="10" step="1" value="5" />
                 <span id="focal-topn-val" class="slider-val-badge">5</span>
               </div>
-              <button type="button" class="btn btn-sm" id="btn-net-compare-mode" title="Attiva modalità selezione per confrontare 2 Behaviors dal grafo">
-                {{ s.page2_btn_compare_prefix | safe }} (<span id="net-compare-count">0</span>/2)
-              </button>
-              <button type="button" class="btn btn-sm" id="btn-net-nav-mode" title="{{ s.page3_nav_btn_tooltip }}">
-                {{ s.page3_nav_btn_label | safe }}
-              </button>
             </div>
           </div>
 
@@ -268,7 +262,6 @@
             <span style="font-weight:700;">{{ s.page3_legend_arrows_label | safe }}</span>
             <span style="color:#dc2626;font-weight:700;">{{ s.page3_legend_arrow_worse | safe }}</span>
             <span style="color:#2563eb;font-weight:700;">{{ s.page3_legend_arrow_better | safe }}</span>
-            <span style="color:#64748b;font-weight:700;">{{ s.page3_legend_arrow_zero | safe }}</span>
           </div>
 
           <div id="net-nav-bar" class="net-nav-bar hidden">
@@ -286,18 +279,14 @@
                   <span class="net-nav-kpi-lbl">{{ s.page3_nav_kpi_tc_label | safe }}</span>
                   <strong id="net-nav-tc-val">-</strong>
                 </span>
+                <span class="net-nav-kpi-pill">
+                  <span class="net-nav-kpi-lbl">Δ vs Media Log:</span>
+                  <strong id="net-nav-delta-log-val">-</strong>
+                </span>
               </div>
               <button type="button" class="btn btn-xs btn-primary" id="btn-net-nav-steps" title="{{ s.page3_nav_btn_steps_tooltip }}">
                 {{ s.page3_nav_btn_steps | safe }}
               </button>
-            </div>
-          </div>
-
-          <div id="net-compare-banner" class="net-compare-banner hidden">
-            <span><strong>{{ s.page3_compare_banner_prefix | safe }}</strong> {{ s.page3_compare_banner_text | safe }} (<span id="net-compare-names">{{ s.page3_compare_none_selected | safe }}</span>).</span>
-            <div style="display:flex;gap:6px;">
-              <button type="button" class="btn btn-xs btn-accent" id="btn-net-launch-compare" disabled>{{ s.page3_compare_btn_launch | safe }}</button>
-              <button type="button" class="btn btn-xs" id="btn-net-cancel-compare">{{ s.page3_compare_btn_cancel | safe }}</button>
             </div>
           </div>
 
@@ -316,9 +305,13 @@
             </div>
           </div>
         </div>
+      </section>
 
-        <!-- RIGHT CARD: 4-QUADRANT STRATEGIC BUBBLE MAP (Uniform neutral bubbles, independent from filters) -->
-        <div class="panel-card">
+    <!-- =====================================================================
+         PAGINA 3: MAPPA STRATEGICA A 4 QUADRANTI (FULL WIDTH + KPI BAR)
+         ===================================================================== -->
+    <section id="tab-strategic" class="tab-view hidden">
+      <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
               <h2 class="card-title">{{ s.page3_bubble_title | safe }}</h2>
@@ -328,6 +321,19 @@
                   {{ s.page3_bubble_info_tooltip | safe }}
                 </span>
               </span>
+            </div>
+            <div class="header-actions">
+              <button type="button" class="btn btn-sm" id="btn-net-compare-mode" title="Attiva modalità selezione per confrontare 2 Behaviors dalla mappa strategica">
+                {{ s.page2_btn_compare_prefix | safe }} (<span id="net-compare-count">0</span>/2)
+              </button>
+            </div>
+          </div>
+
+          <div id="net-compare-banner" class="net-compare-banner hidden">
+            <span><strong>Modalità Confronto attiva:</strong> clicca 2 pallini sulla mappa strategica (<span id="net-compare-names">{{ s.page3_compare_none_selected | safe }}</span>).</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-xs btn-accent" id="btn-net-launch-compare" disabled>{{ s.page3_compare_btn_launch | safe }}</button>
+              <button type="button" class="btn btn-xs" id="btn-net-cancel-compare">{{ s.page3_compare_btn_cancel | safe }}</button>
             </div>
           </div>
 
@@ -349,12 +355,33 @@
             </button>
           </div>
 
+          <div class="strategic-kpi-strip" id="strategic-kpi-strip">
+            <div class="strat-kpi-pill">
+              <span class="strat-kpi-lbl">Soglia TC (Media Globale)</span>
+              <strong id="strat-kpi-mean-tc">-</strong>
+            </div>
+            <div class="strat-kpi-pill">
+              <span class="strat-kpi-lbl">Soglia Supporto (Media Globale)</span>
+              <strong id="strat-kpi-mean-s">-</strong>
+            </div>
+            <div class="strat-kpi-pill">
+              <span class="strat-kpi-lbl">Behaviors Visualizzati</span>
+              <strong id="strat-kpi-count">-</strong>
+            </div>
+            <div class="strat-kpi-pill hidden" id="strat-kpi-sel-tc-pill">
+              <span class="strat-kpi-lbl">TC Medio Quadrante</span>
+              <strong id="strat-kpi-sel-tc">-</strong>
+            </div>
+            <div class="strat-kpi-pill hidden" id="strat-kpi-sel-s-pill">
+              <span class="strat-kpi-lbl">Supporto Medio Quadrante</span>
+              <strong id="strat-kpi-sel-s">-</strong>
+            </div>
+          </div>
+
           <div class="bubble-canvas-box">
             <canvas id="beh-quadrant-chart"></canvas>
           </div>
         </div>
-
-      </div>
     </section>
 
   </main>

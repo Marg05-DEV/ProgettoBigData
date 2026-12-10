@@ -204,7 +204,7 @@ STRINGS: Dict[str, str] = {
     "modal_nav_steps_root_desc": "Tutte le Process Executions della configurazione attiva",
 
     # Card destra Pagina 3: Mappa Strategica a 4 Quadranti
-    "page3_bubble_title": "🫧 2. Mappa Strategica (4 Quadranti: TC vs Supporto S)",
+    "page3_bubble_title": "🫧 3. Mappa Strategica (4 Quadranti: TC vs Supporto S)",
     "page3_bubble_info_aria": "Informazioni Mappa Strategica",
     "page3_bubble_info_tooltip": (
         "Posiziona ogni Behavior per Tempo Medio <strong>TC</strong> (asse X) e Supporto <strong>S</strong> (asse Y) "

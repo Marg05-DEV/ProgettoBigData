@@ -57,7 +57,7 @@ const state = {
   visualDataKSigma: null,
   netCompareMode: false,
   netCompareSelected: [],
-  netNavMode: false,
+  netNavMode: true,
   netNavPath: [],
   netNavData: null,
 
@@ -257,7 +257,7 @@ async function refreshAll(recordHistory = false) {
   updateTopbarCfgLabel();
   state.visualData = null;
   await loadBehaviorDistributionAndList();
-  if (state.activeTab === "tab-visual") {
+  if (state.activeTab === "tab-visual" || state.activeTab === "tab-strategic") {
     await loadVisualBehaviorAnalysis();
   }
   if (state.popupBehaviorIdx !== null) {
@@ -680,7 +680,7 @@ function renderAbstractionModalContent() {
       state.selectedBehaviorIdx = 0;
       state.checkedBehaviorIndices.clear();
       state.netCompareSelected = [];
-      state.netNavMode = false;
+      state.netNavMode = true;
       state.netNavPath = [];
       state.netNavData = null;
       state.focalBehaviorIdx = null;
@@ -1977,7 +1977,8 @@ async function loadVisualBehaviorAnalysis() {
       .join("");
   }
 
-  renderBehaviorNetworkGraph(data);
+  state.netNavMode = true;
+  await loadNavigationStep([state.focalBehaviorIdx]);
   renderQuadrantBubbleChart(data);
 }
 
@@ -1986,13 +1987,24 @@ function updateQuadrantSelectionOnly() {
   if (!chart || !chart.data || !chart.data.datasets || !chart.data.datasets[0]) return false;
   const ds = chart.data.datasets[0];
   const pts = ds.data || [];
+  const cmpSet = new Set(state.netCompareMode ? state.netCompareSelected : []);
   ds.backgroundColor = pts.map((b) =>
-    b.behavior_idx === state.focalBehaviorIdx ? "rgba(37, 99, 235, 0.90)" : "rgba(148, 163, 184, 0.58)"
+    cmpSet.has(b.behavior_idx)
+      ? "rgba(124, 58, 237, 0.92)"
+      : b.behavior_idx === state.focalBehaviorIdx
+      ? "rgba(37, 99, 235, 0.90)"
+      : "rgba(148, 163, 184, 0.58)"
   );
   ds.borderColor = pts.map((b) =>
-    b.behavior_idx === state.focalBehaviorIdx ? "#1e3a8a" : "#475569"
+    cmpSet.has(b.behavior_idx)
+      ? "#5b21b6"
+      : b.behavior_idx === state.focalBehaviorIdx
+      ? "#1e3a8a"
+      : "#475569"
   );
-  ds.borderWidth = pts.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6));
+  ds.borderWidth = pts.map((b) =>
+    cmpSet.has(b.behavior_idx) ? 3.4 : b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6
+  );
   chart.update("none");
   return true;
 }
@@ -2002,7 +2014,8 @@ function setFocalBehavior(bIdx) {
   const selFocal = document.getElementById("select-focal-beh");
   if (selFocal) selFocal.value = String(bIdx);
   if (state.visualData) {
-    renderBehaviorNetworkGraph(state.visualData);
+    state.netNavMode = true;
+    loadNavigationStep([bIdx]);
     if (!updateQuadrantSelectionOnly()) {
       renderQuadrantBubbleChart(state.visualData);
     }
@@ -2114,10 +2127,10 @@ function updateNetNavUi() {
     navBar.classList.toggle("hidden", !state.netNavMode);
   }
   if (selFocal) {
-    selFocal.disabled = state.netNavMode;
+    selFocal.disabled = false;
   }
   if (btnCompare) {
-    btnCompare.disabled = state.netNavMode;
+    btnCompare.disabled = false;
   }
 
   if (!state.netNavMode || !state.netNavData) return;
@@ -2125,6 +2138,7 @@ function updateNetNavUi() {
   const pathWrap = document.getElementById("net-nav-path");
   const peEl = document.getElementById("net-nav-pe-val");
   const tcEl = document.getElementById("net-nav-tc-val");
+  const deltaLogEl = document.getElementById("net-nav-delta-log-val");
 
   const d = state.netNavData;
   if (peEl) {
@@ -2132,6 +2146,22 @@ function updateNetNavUi() {
   }
   if (tcEl) {
     tcEl.textContent = formatTC(d.current_mean_tc);
+  }
+  if (deltaLogEl) {
+    if (
+      d.current_mean_tc !== null &&
+      d.current_mean_tc !== undefined &&
+      d.global_pe_tc_mean !== null &&
+      d.global_pe_tc_mean !== undefined
+    ) {
+      const diff = Number(d.current_mean_tc) - Number(d.global_pe_tc_mean);
+      const sign = diff > 0 ? "+" : "";
+      deltaLogEl.textContent = `${sign}${formatTC(diff)}`;
+      deltaLogEl.className = diff > 0 ? "nav-delta-worse" : diff < 0 ? "nav-delta-better" : "nav-delta-neutral";
+    } else {
+      deltaLogEl.textContent = "-";
+      deltaLogEl.className = "";
+    }
   }
 
   if (pathWrap) {
@@ -2576,6 +2606,25 @@ function renderQuadrantBubbleChart(data) {
   const meanTC = data.mean_tc || 0;
   const meanS = data.mean_support || 0;
 
+  const selCount = bubbles.length;
+  const selAvgTc = selCount ? bubbles.reduce((acc, b) => acc + Number(b.x || 0), 0) / selCount : null;
+  const selAvgS = selCount ? bubbles.reduce((acc, b) => acc + Number(b.y || 0), 0) / selCount : null;
+  const elMeanTc = document.getElementById("strat-kpi-mean-tc");
+  const elMeanS = document.getElementById("strat-kpi-mean-s");
+  const elCnt = document.getElementById("strat-kpi-count");
+  const elSelTc = document.getElementById("strat-kpi-sel-tc");
+  const elSelS = document.getElementById("strat-kpi-sel-s");
+  const elSelTcPill = document.getElementById("strat-kpi-sel-tc-pill");
+  const elSelSPill = document.getElementById("strat-kpi-sel-s-pill");
+  const isAllQuad = activeQ === "all";
+  if (elMeanTc) elMeanTc.textContent = formatTC(meanTC);
+  if (elMeanS) elMeanS.textContent = `${Number(meanS).toFixed(1)} PE`;
+  if (elCnt) elCnt.textContent = `${selCount} / ${allBubbles.length}`;
+  if (elSelTcPill) elSelTcPill.classList.toggle("hidden", isAllQuad);
+  if (elSelSPill) elSelSPill.classList.toggle("hidden", isAllQuad);
+  if (elSelTc) elSelTc.textContent = selAvgTc !== null ? formatTC(selAvgTc) : "-";
+  if (elSelS) elSelS.textContent = selAvgS !== null ? `${selAvgS.toFixed(1)} PE` : "-";
+
   const refBubbles = bubbles.length ? bubbles : allBubbles;
   const allX = refBubbles.map((b) => b.x);
   const allY = refBubbles.map((b) => b.y);
@@ -2684,7 +2733,10 @@ function renderQuadrantBubbleChart(data) {
           (box) => !(x2 < box.x1 || x1 > box.x2 || y2 < box.y1 || y1 > box.y2)
         );
         if (!collides) {
-          c.fillStyle = b.behavior_idx === state.focalBehaviorIdx ? "#ffffff" : "#0f172a";
+          const isHighlighted =
+            b.behavior_idx === state.focalBehaviorIdx ||
+            (state.netCompareMode && state.netCompareSelected.includes(b.behavior_idx));
+          c.fillStyle = isHighlighted ? "#ffffff" : "#0f172a";
           c.fillText(b.id, pt.x, pt.y);
           placedBoxes.push({ x1: x1 - 3, y1: y1 - 3, x2: x2 + 3, y2: y2 + 3 });
         }
@@ -2694,14 +2746,25 @@ function renderQuadrantBubbleChart(data) {
   };
 
   // Colori uniformi neutri per tutte le bolle (i quadranti mostrano già tempi e frequenze);
-  // solo il Behavior focale selezionato viene evidenziato in blu vivo.
+  // il Behavior focale è evidenziato in blu vivo, i 2 selezionati per il confronto in viola.
+  const cmpSet = new Set(state.netCompareMode ? state.netCompareSelected : []);
   const bgColors = bubbles.map((b) =>
-    b.behavior_idx === state.focalBehaviorIdx ? "rgba(37, 99, 235, 0.90)" : "rgba(148, 163, 184, 0.58)"
+    cmpSet.has(b.behavior_idx)
+      ? "rgba(124, 58, 237, 0.92)"
+      : b.behavior_idx === state.focalBehaviorIdx
+      ? "rgba(37, 99, 235, 0.90)"
+      : "rgba(148, 163, 184, 0.58)"
   );
   const borderColors = bubbles.map((b) =>
-    b.behavior_idx === state.focalBehaviorIdx ? "#1e3a8a" : "#475569"
+    cmpSet.has(b.behavior_idx)
+      ? "#5b21b6"
+      : b.behavior_idx === state.focalBehaviorIdx
+      ? "#1e3a8a"
+      : "#475569"
   );
-  const borderWidths = bubbles.map((b) => (b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6));
+  const borderWidths = bubbles.map((b) =>
+    cmpSet.has(b.behavior_idx) ? 3.4 : b.behavior_idx === state.focalBehaviorIdx ? 3.2 : 1.6
+  );
 
   let hoveredBubbleIdx = null;
   canvas.onmouseleave = () => {
@@ -2767,12 +2830,25 @@ function renderQuadrantBubbleChart(data) {
       onClick: (_e, els) => {
         if (!els || !els.length) return;
         const b = bubbles[els[0].index];
-        if (b) {
-          if (state.focalBehaviorIdx === b.behavior_idx) {
-            openBehaviorPopup(b.behavior_idx, true);
+        if (!b) return;
+        if (state.netCompareMode) {
+          const idx = b.behavior_idx;
+          const pos = state.netCompareSelected.indexOf(idx);
+          if (pos >= 0) {
+            state.netCompareSelected.splice(pos, 1);
+          } else if (state.netCompareSelected.length < 2) {
+            state.netCompareSelected.push(idx);
           } else {
-            setFocalBehavior(b.behavior_idx);
+            state.netCompareSelected = [state.netCompareSelected[1], idx];
           }
+          updateNetCompareUi();
+          updateQuadrantSelectionOnly();
+          return;
+        }
+        if (state.focalBehaviorIdx === b.behavior_idx) {
+          openBehaviorPopup(b.behavior_idx, true);
+        } else {
+          setFocalBehavior(b.behavior_idx);
         }
       },
       plugins: {
@@ -2849,20 +2925,22 @@ function switchTab(tabId, recordHistory = true) {
   document.querySelectorAll(".main-tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tabId);
   });
-  ["tab-behaviors", "tab-visual"].forEach((id) => {
+  ["tab-behaviors", "tab-visual", "tab-strategic"].forEach((id) => {
     document.getElementById(id)?.classList.toggle("hidden", id !== tabId);
   });
 
-  if (tabId === "tab-visual") {
+  if (tabId === "tab-visual" || tabId === "tab-strategic") {
     if (!state.visualData) {
       loadVisualBehaviorAnalysis();
     } else {
       setTimeout(() => {
-        if (state.netCy) {
+        if (tabId === "tab-visual" && state.netCy) {
           state.netCy.resize();
           state.netCy.fit(undefined, 28);
         }
-        if (state.quadrantChart) state.quadrantChart.resize();
+        if (tabId === "tab-strategic" && state.quadrantChart) {
+          state.quadrantChart.resize();
+        }
       }, 50);
     }
   } else if (tabId === "tab-behaviors") {
@@ -3030,34 +3108,12 @@ function bindEvents() {
   });
 
   document.getElementById("btn-net-compare-mode")?.addEventListener("click", () => {
-    if (state.netNavMode) return;
     state.netCompareMode = !state.netCompareMode;
     if (!state.netCompareMode) {
       state.netCompareSelected = [];
     }
     updateNetCompareUi();
-    if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
-  });
-
-  document.getElementById("btn-net-nav-mode")?.addEventListener("click", () => {
-    state.netNavMode = !state.netNavMode;
-    if (state.netNavMode) {
-      if (state.netCompareMode) {
-        state.netCompareMode = false;
-        state.netCompareSelected = [];
-        updateNetCompareUi();
-      }
-      const startIdx =
-        state.focalBehaviorIdx !== null && state.focalBehaviorIdx !== undefined
-          ? state.focalBehaviorIdx
-          : 0;
-      loadNavigationStep([startIdx]);
-    } else {
-      state.netNavPath = [];
-      state.netNavData = null;
-      updateNetNavUi();
-      if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
-    }
+    updateQuadrantSelectionOnly();
   });
 
   document.getElementById("btn-net-nav-steps")?.addEventListener("click", () => {
@@ -3072,7 +3128,7 @@ function bindEvents() {
     state.netCompareMode = false;
     state.netCompareSelected = [];
     updateNetCompareUi();
-    if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+    updateQuadrantSelectionOnly();
   });
 
   document.getElementById("btn-net-launch-compare")?.addEventListener("click", () => {
