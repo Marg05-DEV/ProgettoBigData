@@ -885,13 +885,28 @@ def compute_behavior_centric_distribution(
             b["zone"] = "mid"
             z_Groups["mid"].append(b)
 
-    # Build histogram bins of Behaviors across their Mean TC + non-parametric KDE curve
+    # Build histogram bins of Behaviors across their Mean TC + support-weighted KDE curve
     n_bins = min(24, max(10, n_behaviors // 3))
     hist_span = span if span > 0 else 1.0
     bin_width = hist_span / n_bins
-    # Silverman's rule of thumb bandwidth (with smooth lower floor for small/clustered counts)
-    if n_behaviors >= 2 and b_std > 0:
-        kde_bw = max(1.06 * b_std * (n_behaviors ** -0.2), hist_span / 18.0)
+
+    total_support = sum(max(0.0, float(b.get("S", 0))) for b in behavior_points)
+    if total_support > 0:
+        beh_weights = [max(0.0, float(b.get("S", 0))) / total_support for b in behavior_points]
+    elif n_behaviors > 0:
+        beh_weights = [1.0 / n_behaviors for _ in behavior_points]
+    else:
+        beh_weights = []
+
+    w_mean = sum(w * b["TC"] for w, b in zip(beh_weights, behavior_points)) if beh_weights else b_mean
+    w_var = sum(w * ((b["TC"] - w_mean) ** 2) for w, b in zip(beh_weights, behavior_points)) if beh_weights else 0.0
+    w_std = math.sqrt(w_var)
+    sum_w2 = sum(w * w for w in beh_weights) if beh_weights else 1.0
+    n_eff = (1.0 / sum_w2) if sum_w2 > 0 else float(n_behaviors)
+
+    # Silverman's rule of thumb bandwidth using weighted std and Kish effective sample size
+    if n_eff >= 2 and w_std > 0:
+        kde_bw = max(1.06 * w_std * (n_eff ** -0.2), hist_span / 18.0)
     else:
         kde_bw = hist_span / 10.0
 
@@ -906,10 +921,13 @@ def compute_behavior_centric_distribution(
         else:
             gauss_y = 0.0
 
-        # Non-parametric Kernel Density Estimation (Gaussian kernel) scaled to expected count per bin
-        if kde_bw > 0 and n_behaviors > 0:
-            kde_sum = sum(math.exp(-0.5 * ((b_center - tc_val) / kde_bw) ** 2) for tc_val in beh_tcs)
-            kde_pdf = kde_sum / (n_behaviors * kde_bw * math.sqrt(2.0 * math.pi))
+        # Support-weighted Kernel Density Estimation (Gaussian kernel) scaled to histogram area
+        if kde_bw > 0 and n_behaviors > 0 and beh_weights:
+            kde_sum = sum(
+                w * math.exp(-0.5 * ((b_center - b["TC"]) / kde_bw) ** 2)
+                for w, b in zip(beh_weights, behavior_points)
+            )
+            kde_pdf = kde_sum / (kde_bw * math.sqrt(2.0 * math.pi))
             kde_y = (n_behaviors * bin_width) * kde_pdf
         else:
             kde_y = 0.0
@@ -1059,9 +1077,8 @@ def compute_behavior_network_and_quadrant(
             "improvement": b["improvement"],
         })
 
-    # 2. Build Co-Occurrence details for every pair of Behaviors (both Top co-occurrences and Flop / 0% links)
+    # 2. Build Co-Occurrence details for every pair of Behaviors (Top co-occurrences)
     focal_neighbors: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(n_behaviors)}
-    focal_flops: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(n_behaviors)}
     tc_vals = store.kpis.get("TC", store.kpis[store.primary_kpi])["values"]
     beh_by_idx = {b["behavior_idx"]: b for b in behaviors}
 
@@ -1113,20 +1130,13 @@ def compute_behavior_network_and_quadrant(
             if inter > 0:
                 focal_neighbors[i].append(entry_i)
                 focal_neighbors[j].append(entry_j)
-            focal_flops[i].append(entry_i)
-            focal_flops[j].append(entry_j)
 
-    # Keep top 10 strongest neighbors and top 10 weakest/0% flop neighbors per behavior
+    # Keep top 10 strongest neighbors per behavior
     top_neighbors_map: Dict[str, List[Dict[str, Any]]] = {}
-    flop_neighbors_map: Dict[str, List[Dict[str, Any]]] = {}
     for b_idx in range(n_behaviors):
         n_list = focal_neighbors[b_idx]
         n_list.sort(key=lambda x: (x["jaccard"], x["co_pe"]), reverse=True)
         top_neighbors_map[str(b_idx)] = n_list[:10]
-
-        f_list = focal_flops[b_idx]
-        f_list.sort(key=lambda x: (x["confidence_pct"], x["co_pe"], -x["S"]))
-        flop_neighbors_map[str(b_idx)] = f_list[:10]
 
     # Pick default focal behavior: the most frequent slow bottleneck (or highest TC behavior)
     slow_behs = [b for b in behaviors if b["zone"] == "high"]
@@ -1149,7 +1159,6 @@ def compute_behavior_network_and_quadrant(
         "default_focal_idx": default_focal_idx,
         "behaviors": behaviors,
         "focal_neighbors": top_neighbors_map,
-        "focal_flop_neighbors": flop_neighbors_map,
         "bubbles": bubbles,
     }
 
@@ -1191,7 +1200,6 @@ def compute_behavior_navigation_step(
             "current_mean_tc": None,
             "steps": [],
             "top_neighbors": [],
-            "flop_neighbors": [],
         }
 
     beh_sets = [set(getattr(p, "in_exec_idx", [])) for p in patterns]
@@ -1264,7 +1272,6 @@ def compute_behavior_navigation_step(
     current_mean_tc = steps[-1]["mean_tc"]
 
     top_neighbors: List[Dict[str, Any]] = []
-    flop_neighbors: List[Dict[str, Any]] = []
 
     for cand_idx in range(n_behaviors):
         if cand_idx in seen:
@@ -1297,10 +1304,8 @@ def compute_behavior_navigation_step(
         # Exclude near-duplicate / redundant behaviors (>= 98% co-occurrence with current path)
         if co_pe > 0 and confidence_pct < 98.0:
             top_neighbors.append(entry)
-            flop_neighbors.append(entry)
 
     top_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"]), reverse=True)
-    flop_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"], -x["S"]))
 
     return {
         "status": "ok",
@@ -1313,7 +1318,6 @@ def compute_behavior_navigation_step(
         "current_mean_tc": current_mean_tc,
         "steps": steps,
         "top_neighbors": top_neighbors,
-        "flop_neighbors": flop_neighbors,
     }
 
 

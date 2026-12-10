@@ -27,7 +27,8 @@ const state = {
   popupBehaviorIdx: null,
 
   // Page 1 collapsible filter panel & KPI-range distribution
-  page1FilterCollapsed: false,
+  page1FilterCollapsed: true,
+  behGroupByZone: false,
   behKSigma: 1.0,
   activeBehZones: ["low", "mid", "high"],
   behDistData: null,
@@ -50,7 +51,6 @@ const state = {
   minJaccard: 0.25,
   focalBehaviorIdx: null,
   focalTopN: 5,
-  focalMode: "top", // 'top' | 'flop'
   visZonesFilter: ["low", "mid", "high"],
   quadrantFilter: "all", // 'all' | 'critical_bottleneck' | 'fast_pillar' | 'rare_anomaly' | 'fast_niche'
   visualData: null,
@@ -188,6 +188,7 @@ async function restoreFromHistoryState(snap) {
 // ============================================================================
 async function initApp() {
   bindEvents();
+  setPage1FilterCollapsed(state.page1FilterCollapsed);
   await loadMetadata();
   await refreshAll(false);
 
@@ -810,7 +811,7 @@ function renderBehaviorDistributionChart(data) {
       datasets: [
         {
           type: "line",
-          label: S("page1_chart_density_label", "Curva KDE (Densità Reale)"),
+          label: S("page1_chart_density_label", "Curva KDE (Pesata sul Supporto S)"),
           data: densityCurve,
           borderColor: "#0f172a",
           borderWidth: 2.2,
@@ -921,9 +922,23 @@ function setPage1FilterCollapsed(collapsed) {
       : S("page1_flap_close_label", "📊 Chiudi Distribuzione & Filtro");
   }
   if (!collapsed) {
+    state.behGroupByZone = true;
+    const grpChk = document.getElementById("beh-group-by-zone-chk");
+    if (grpChk) grpChk.checked = true;
+    renderBehaviorsTable();
     setTimeout(() => {
       if (state.behDistChart) state.behDistChart.resize();
     }, 180);
+  } else {
+    state.behGroupByZone = false;
+    state.activeBehZones = ["low", "mid", "high"];
+    ["low", "mid", "high"].forEach((zk) => document.getElementById(`bcard-${zk}`)?.classList.add("active"));
+    const grpChk = document.getElementById("beh-group-by-zone-chk");
+    if (grpChk) grpChk.checked = false;
+    if (state.behDistData) {
+      renderBehaviorDistributionChart(state.behDistData);
+      renderBehaviorsTable();
+    }
   }
 }
 
@@ -1365,75 +1380,110 @@ function renderBehaviorsTable() {
   const behMap = new Map(allBehs.map((b) => [b.behavior_idx, b]));
   const limitReached = state.checkedBehaviorIndices.size >= 2;
 
-  tbody.innerHTML = filtered
-    .map((b) => {
-      const isSel = b.behavior_idx === state.selectedBehaviorIdx;
-      const isChk = state.checkedBehaviorIndices.has(b.behavior_idx);
-      const disableChk = limitReached && !isChk;
-      const sBarW = Math.min(100, Math.max(0, Math.round(Number(b.support_pct) || 0)));
-      const zBadge =
-        b.zone === "low"
-          ? `<span class="band-val low">🟢 Veloce</span>`
-          : b.zone === "high"
-          ? `<span class="band-val high">🔴 Lento</span>`
-          : `<span class="band-val mid">🟡 Medio</span>`;
+  const renderBehaviorRowHtml = (b) => {
+    const isSel = b.behavior_idx === state.selectedBehaviorIdx;
+    const isChk = state.checkedBehaviorIndices.has(b.behavior_idx);
+    const disableChk = limitReached && !isChk;
+    const sBarW = Math.min(100, Math.max(0, Math.round(Number(b.support_pct) || 0)));
+    const zBadge =
+      b.zone === "low"
+        ? `<span class="band-val low">🟢 Veloce</span>`
+        : b.zone === "high"
+        ? `<span class="band-val high">🔴 Lento</span>`
+        : `<span class="band-val mid">🟡 Medio</span>`;
 
-      const rawChips =
-        Array.isArray(b.object_chips) && b.object_chips.length > 0
-          ? b.object_chips
-          : (b.objects_involved || []).map((o) => ({ type: o, display: o }));
+    const rawChips =
+      Array.isArray(b.object_chips) && b.object_chips.length > 0
+        ? b.object_chips
+        : (b.objects_involved || []).map((o) => ({ type: o, display: o }));
 
-      const objs = rawChips
-        .map((chip) => {
-          const objType = chip.type || chip.display || "";
-          const disp = chip.display || objType;
-          const pal = getObjectColor(objType);
-          return `<span class="obj-color-chip" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
-            <span class="obj-color-dot" style="background:${pal.border};"></span>${escapeXml(disp)}
-          </span>`;
-        })
-        .join("");
+    const objs = rawChips
+      .map((chip) => {
+        const objType = chip.type || chip.display || "";
+        const disp = chip.display || objType;
+        const pal = getObjectColor(objType);
+        return `<span class="obj-color-chip" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};">
+          <span class="obj-color-dot" style="background:${pal.border};"></span>${escapeXml(disp)}
+        </span>`;
+      })
+      .join("");
 
-      const imp = b.improvement;
-      const impHtml =
-        imp > 0
-          ? `<span class="pos-imp">⚡ Velocizza (+${formatTC(imp)})</span>`
-          : imp < 0
-          ? `<span class="neg-imp">🐢 Rallenta (${formatTC(imp)})</span>`
-          : `<span class="muted-text">Neutro</span>`;
+    const imp = b.improvement;
+    const impHtml =
+      imp > 0
+        ? `<span class="pos-imp">⚡ Velocizza (+${formatTC(imp)})</span>`
+        : imp < 0
+        ? `<span class="neg-imp">🐢 Rallenta (${formatTC(imp)})</span>`
+        : `<span class="muted-text">Neutro</span>`;
 
-      return `<tr class="${isSel ? "selected-row" : ""}" data-bidx="${b.behavior_idx}">
-        <td style="text-align:center;" class="chk-cell">
-          <input type="checkbox" class="beh-chk" data-bidx="${b.behavior_idx}" ${isChk ? "checked" : ""} ${
-            disableChk ? 'disabled title="Puoi confrontare massimo 2 Behaviors alla volta"' : ""
-          } />
-        </td>
-        <td>
-          <div class="beh-cell-main">
-            <div class="beh-cell-id-zone">
-              <span class="beh-id-badge">${b.id}</span>
-              ${zBadge}
-            </div>
-            <div class="beh-preview-inline">
-              ${buildMiniUmlPreviewSvg(b)}
-            </div>
+    return `<tr class="${isSel ? "selected-row" : ""}" data-bidx="${b.behavior_idx}">
+      <td style="text-align:center;" class="chk-cell">
+        <input type="checkbox" class="beh-chk" data-bidx="${b.behavior_idx}" ${isChk ? "checked" : ""} ${
+          disableChk ? 'disabled title="Puoi confrontare massimo 2 Behaviors alla volta"' : ""
+        } />
+      </td>
+      <td>
+        <div class="beh-cell-main">
+          <div class="beh-cell-id-zone">
+            <span class="beh-id-badge">${b.id}</span>
+            ${zBadge}
           </div>
-        </td>
-        <td>
-          <div class="supp-bar-wrap">
-            <div style="display:flex;justify-content:space-between;font-size:12px;">
-              <strong>${b.S} PE</strong>
-              <span class="muted-text">${b.support_pct}%</span>
-            </div>
-            <div class="supp-bar-track"><div class="supp-bar-fill" style="width:${sBarW}%;"></div></div>
+          <div class="beh-preview-inline">
+            ${buildMiniUmlPreviewSvg(b)}
           </div>
-        </td>
-        <td style="font-weight:700;">${formatTC(b.TC)}</td>
-        <td class="muted-text">${formatTC(b.TC_comp)}</td>
-        <td>${impHtml}</td>
-      </tr>`;
-    })
-    .join("");
+        </div>
+      </td>
+      <td>
+        <div class="supp-bar-wrap">
+          <div style="display:flex;justify-content:space-between;font-size:12px;">
+            <strong>${b.S} PE</strong>
+            <span class="muted-text">${b.support_pct}%</span>
+          </div>
+          <div class="supp-bar-track"><div class="supp-bar-fill" style="width:${sBarW}%;"></div></div>
+        </div>
+      </td>
+      <td style="font-weight:700;">${formatTC(b.TC)}</td>
+      <td class="muted-text">${formatTC(b.TC_comp)}</td>
+      <td>${impHtml}</td>
+    </tr>`;
+  };
+
+  if (state.behGroupByZone) {
+    const d = state.behDistData;
+    const zoneMeta = {
+      low: { title: "🟢 Veloci", range: `< ${formatTC(d.low_cut)}` },
+      mid: { title: "🟡 Medi", range: `${formatTC(d.low_cut)} – ${formatTC(d.high_cut)}` },
+      high: { title: "🔴 Lenti", range: `> ${formatTC(d.high_cut)}` },
+    };
+    const groupedHtml = [];
+    ["low", "mid", "high"].forEach((z) => {
+      if (!state.activeBehZones.includes(z)) return;
+      const rows = filtered.filter((b) => b.zone === z);
+      const zm = zoneMeta[z];
+      groupedHtml.push(`
+        <tr class="beh-group-header-row beh-group-${z}">
+          <td colspan="6">
+            <div class="beh-group-header-inner">
+              <strong>${zm.title} (${rows.length})</strong>
+              <span class="beh-group-range">Intervallo TC: ${zm.range}</span>
+            </div>
+          </td>
+        </tr>
+      `);
+      if (!rows.length) {
+        groupedHtml.push(`
+          <tr class="beh-group-empty-row">
+            <td colspan="6">Nessun behavior in questa fascia con la soglia attuale (${Number(d.k_sigma || state.behKSigma).toFixed(1)}σ)</td>
+          </tr>
+        `);
+      } else {
+        groupedHtml.push(rows.map(renderBehaviorRowHtml).join(""));
+      }
+    });
+    tbody.innerHTML = groupedHtml.join("");
+  } else {
+    tbody.innerHTML = filtered.map(renderBehaviorRowHtml).join("");
+  }
 
   tbody.querySelectorAll(".beh-mini-uml-wrap").forEach((wrap) => {
     wrap.addEventListener("mouseenter", () => {
@@ -1446,7 +1496,7 @@ function renderBehaviorsTable() {
     });
   });
 
-  tbody.querySelectorAll("tr").forEach((tr) => {
+  tbody.querySelectorAll("tr[data-bidx]").forEach((tr) => {
     tr.addEventListener("click", (e) => {
       if (e.target.classList.contains("beh-chk") || e.target.closest(".chk-cell")) return;
       const bIdx = Number(tr.dataset.bidx);
@@ -2214,16 +2264,12 @@ function renderBehaviorNetworkGraph(data) {
   let baselineTc = centerBeh.TC;
 
   if (isNav) {
-    rawNeighbors =
-      state.focalMode === "flop"
-        ? state.netNavData.flop_neighbors || []
-        : state.netNavData.top_neighbors || [];
+    rawNeighbors = state.netNavData.top_neighbors || [];
     if (state.netNavData.current_mean_tc !== null && state.netNavData.current_mean_tc !== undefined) {
       baselineTc = state.netNavData.current_mean_tc;
     }
   } else {
-    const sourceMap = state.focalMode === "flop" ? data.focal_flop_neighbors : data.focal_neighbors;
-    rawNeighbors = (sourceMap && sourceMap[String(centerBeh.behavior_idx)]) || [];
+    rawNeighbors = (data.focal_neighbors && data.focal_neighbors[String(centerBeh.behavior_idx)]) || [];
   }
 
   const topNeighbors = rawNeighbors.slice(0, state.focalTopN || 5);
@@ -2895,6 +2941,11 @@ function bindEvents() {
     switchTab("tab-behaviors", true);
   });
 
+  document.getElementById("beh-group-by-zone-chk")?.addEventListener("change", (e) => {
+    state.behGroupByZone = Boolean(e.target.checked);
+    renderBehaviorsTable();
+  });
+
   // Page 2: search + table header sorting
   document.getElementById("beh-search").addEventListener("input", (e) => {
     state.behSearch = e.target.value;
@@ -2964,7 +3015,7 @@ function bindEvents() {
     loadSituationTable();
   });
 
-  // Page 3: Ego-Network controls (slider 2..10, Top/Flop, Compare mode, Zone filters)
+  // Page 3: Ego-Network controls (slider 2..10, Compare mode, Zone filters)
   document.getElementById("select-focal-beh")?.addEventListener("change", (e) => {
     setFocalBehavior(Number(e.target.value));
   });
@@ -2976,18 +3027,6 @@ function bindEvents() {
     state.focalTopN = n;
     if (focalVal) focalVal.textContent = String(n);
     if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
-  });
-
-  document.querySelectorAll("#focal-mode-toggle .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.dataset.mode;
-      if (mode === state.focalMode) return;
-      state.focalMode = mode;
-      document.querySelectorAll("#focal-mode-toggle .seg-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.mode === mode);
-      });
-      if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
-    });
   });
 
   document.getElementById("btn-net-compare-mode")?.addEventListener("click", () => {

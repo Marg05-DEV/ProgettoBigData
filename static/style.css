@@ -2048,3 +2048,58 @@ body {
 .nav-steps-table tbody tr.nav-step-current[data-bidx]:hover {
   background: #dbeafe;
 }
+
+.beh-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+}
+.beh-group-toggle input {
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+.beh-group-header-row td {
+  padding: 7px 12px !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+  border-top: 1px solid #cbd5e1 !important;
+}
+.beh-group-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.beh-group-range {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+}
+.beh-group-low td {
+  background: #ecfdf5 !important;
+  color: #065f46;
+}
+.beh-group-mid td {
+  background: #fffbeb !important;
+  color: #92400e;
+}
+.beh-group-high td {
+  background: #fef2f2 !important;
+  color: #991b1b;
+}
+.beh-group-empty-row td {
+  text-align: center;
+  padding: 10px 12px !important;
+  font-size: 11.5px;
+  color: #64748b;
+  background: #f8fafc;
+}

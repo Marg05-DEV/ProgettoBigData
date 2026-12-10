@@ -85,7 +85,7 @@ STRINGS: Dict[str, str] = {
     "page1_btn_goto_behaviors": "📋 Vedi Lista Behaviors Filtrati ➔",
 
     # Etichette grafico Chart.js di Pagina 1 (usate in app.js)
-    "page1_chart_density_label": "Curva KDE (Densità Reale)",
+    "page1_chart_density_label": "Curva KDE (Pesata sul Supporto S)",
     "page1_chart_bars_label": "N° Behaviors (clicca per filtrare)",
     "page1_chart_x_axis": "Tempo di Completamento Medio del Behavior (TC)",
     "page1_chart_y_axis": "N° Behaviors",

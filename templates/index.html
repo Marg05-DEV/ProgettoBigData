@@ -58,7 +58,7 @@
          PAGINA 1: LISTA BEHAVIORS (LEFT) & DISTRIBUZIONE / FILTRO KDE (RIGHT)
          ===================================================================== -->
     <section id="tab-behaviors" class="tab-view">
-      <div class="page1-split-grid" id="page1-split-grid">
+      <div class="page1-split-grid right-collapsed" id="page1-split-grid">
 
         <!-- LEFT: BEHAVIORS LIST TABLE (Compact: ID + Zone Badge + KPIs) -->
         <div class="panel-card page1-table-card">
@@ -73,6 +73,10 @@
               </span>
             </div>
             <div class="header-actions">
+              <label class="beh-group-toggle" title="Raggruppa la tabella nelle fasce Veloci, Medi e Lenti in base alla soglia k·σ">
+                <input type="checkbox" id="beh-group-by-zone-chk" />
+                <span>Raggruppa per fascia</span>
+              </label>
               <input type="text" id="beh-search" class="input-sm" placeholder="{{ s.page2_search_placeholder }}" style="width:145px;" />
               <button class="btn btn-accent btn-sm" id="btn-open-compare" disabled>
                 {{ s.page2_btn_compare_prefix | safe }} (<span id="compare-count">0</span>/2)
@@ -145,8 +149,8 @@
             type="button"
             class="page1-filter-flap"
             id="page1-filter-flap"
-            aria-expanded="true"
-            title="{{ s.page1_flap_close_tooltip }}"
+            aria-expanded="false"
+            title="{{ s.page1_flap_open_tooltip }}"
           >
             <span class="flap-arrow" id="page1-flap-arrow">▶</span>
             <span class="flap-text" id="page1-flap-text">{{ s.page1_flap_default_label | safe }}</span>
@@ -250,10 +254,6 @@
                 <label for="input-focal-topn">{{ s.page3_focal_links_label | safe }}</label>
                 <input type="range" id="input-focal-topn" class="range-slider range-slider-sm" min="2" max="10" step="1" value="5" />
                 <span id="focal-topn-val" class="slider-val-badge">5</span>
-              </div>
-              <div class="segmented-toggle" id="focal-mode-toggle">
-                <button type="button" class="seg-btn active" data-mode="top" title="{{ s.page3_focal_mode_top_tooltip }}">{{ s.page3_focal_mode_top | safe }}</button>
-                <button type="button" class="seg-btn" data-mode="flop" title="{{ s.page3_focal_mode_flop_tooltip }}">{{ s.page3_focal_mode_flop | safe }}</button>
               </div>
               <button type="button" class="btn btn-sm" id="btn-net-compare-mode" title="Attiva modalità selezione per confrontare 2 Behaviors dal grafo">
                 {{ s.page2_btn_compare_prefix | safe }} (<span id="net-compare-count">0</span>/2)
