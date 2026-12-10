@@ -2310,22 +2310,69 @@ function renderBehaviorNetworkGraph(data) {
   }
 
   const elements = [];
-  const nCount = topNeighbors.length;
-  const rowStepY = isNav ? 114 : 92;
-  const totalSpanY = Math.max(0, (nCount - 1) * rowStepY);
-  const centerX = 150;
-  const neighborX = 680;
-  const midY = 260;
-
   const behByIdx = new Map(behs.map((b) => [b.behavior_idx, b]));
+
+  // Vertical top-down BFS-style layout:
+  // Compact ancestor trail (top -> down, dashed) -> Active center node -> Candidate children fanned horizontally below
+  const ancestorIdxs = isNav && state.netNavPath.length > 1 ? state.netNavPath.slice(0, -1) : [];
+  const navSteps = (isNav && state.netNavData && state.netNavData.steps) || [];
+  const ancestorStepY = 66;
+  const centerX = 0;
+  const centerY = ancestorIdxs.length > 0 ? (ancestorIdxs.length - 1) * ancestorStepY + 94 : 0;
+
+  ancestorIdxs.forEach((aIdx, k) => {
+    const aBeh = behByIdx.get(aIdx);
+    if (!aBeh) return;
+    const nodeId = `anc_${k}_${aBeh.id}`;
+    elements.push({
+      data: {
+        id: nodeId,
+        display_id: aBeh.id,
+        behavior_idx: aBeh.behavior_idx,
+        is_center: false,
+        is_ancestor: true,
+        step_idx: k,
+        zone: aBeh.zone,
+        short_flow: aBeh.short_flow,
+        S: aBeh.S,
+        TC: aBeh.TC,
+        node_w: 112,
+        node_h: 30,
+        label: `#${k + 1} · ${aBeh.id}`,
+      },
+      position: { x: centerX, y: k * ancestorStepY },
+    });
+
+    const nextTargetId =
+      k < ancestorIdxs.length - 1
+        ? `anc_${k + 1}_${(behByIdx.get(ancestorIdxs[k + 1]) || {}).id || ancestorIdxs[k + 1]}`
+        : centerBeh.id;
+    const nextStepInfo = navSteps[k + 2];
+    const trailLbl = nextStepInfo ? `${nextStepInfo.pe_count} PE` : "";
+    elements.push({
+      data: {
+        id: `trail_${k}`,
+        source: nodeId,
+        target: nextTargetId,
+        weight: 2.0,
+        is_trail: true,
+        is_zero: false,
+        is_worse: false,
+        label: trailLbl,
+      },
+    });
+  });
+
   const centerNodeSvg = buildFocalNodeSvg(centerBeh, { isCenter: true, isNav: false });
 
   elements.push({
     data: {
       id: centerBeh.id,
+      display_id: centerBeh.id,
       behavior_idx: centerBeh.behavior_idx,
       is_center: true,
-      is_compare_picked: state.netCompareSelected.includes(centerBeh.behavior_idx),
+      is_ancestor: false,
+      is_compare_picked: false,
       zone: centerBeh.zone,
       short_flow: centerBeh.short_flow,
       S: centerBeh.S,
@@ -2335,12 +2382,10 @@ function renderBehaviorNetworkGraph(data) {
       node_h: centerNodeSvg.height,
       label: "",
     },
-    position: { x: centerX, y: midY },
+    position: { x: centerX, y: centerY },
   });
 
-  const startY = midY - totalSpanY / 2;
-  topNeighbors.forEach((nb, idx) => {
-    const ny = startY + idx * rowStepY;
+  const childItems = topNeighbors.map((nb, idx) => {
     const isZero = Boolean(nb.no_co_occurrence);
     const isWorse = !isZero && nb.combined_tc !== null && nb.combined_tc > baselineTc;
     const nbBeh = behByIdx.get(nb.neighbor_idx) || {
@@ -2354,14 +2399,29 @@ function renderBehaviorNetworkGraph(data) {
       navNb: isNav ? nb : null,
       isWorse,
     });
+    return { nb, idx, isZero, isWorse, nbNodeSvg };
+  });
+
+  const gapX = 28;
+  const totalRowW =
+    childItems.reduce((acc, it) => acc + it.nbNodeSvg.width, 0) +
+    Math.max(0, childItems.length - 1) * gapX;
+  const childY = centerY + Math.round(centerNodeSvg.height / 2) + 175;
+  let curX = centerX - totalRowW / 2;
+
+  childItems.forEach(({ nb, idx, isZero, isWorse, nbNodeSvg }) => {
+    const nx = curX + nbNodeSvg.width / 2;
+    curX += nbNodeSvg.width + gapX;
 
     elements.push({
       data: {
         id: nb.neighbor_id,
+        display_id: nb.neighbor_id,
         behavior_idx: nb.neighbor_idx,
         is_center: false,
+        is_ancestor: false,
         is_nav_mode: isNav,
-        is_compare_picked: !isNav && state.netCompareSelected.includes(nb.neighbor_idx),
+        is_compare_picked: false,
         zone: nb.zone,
         short_flow: nb.short_flow,
         S: nb.S,
@@ -2376,7 +2436,7 @@ function renderBehaviorNetworkGraph(data) {
         node_h: nbNodeSvg.height,
         label: "",
       },
-      position: { x: neighborX, y: ny },
+      position: { x: nx, y: childY },
     });
 
     const edgeW = isZero ? 2.2 : Math.min(7, Math.max(2.2, 1.8 + (nb.confidence_pct / 100) * 4.5));
@@ -2386,6 +2446,7 @@ function renderBehaviorNetworkGraph(data) {
         source: centerBeh.id,
         target: nb.neighbor_id,
         weight: edgeW,
+        is_trail: false,
         is_zero: isZero,
         is_worse: isWorse,
         label: isZero ? "0% insieme (mai)" : `${nb.confidence_pct}% insieme`,
@@ -2398,7 +2459,7 @@ function renderBehaviorNetworkGraph(data) {
     elements,
     userZoomingEnabled: false,
     userPanningEnabled: true,
-    minZoom: 0.4,
+    minZoom: 0.25,
     maxZoom: 2.0,
     style: [
       {
@@ -2413,12 +2474,31 @@ function renderBehaviorNetworkGraph(data) {
           "background-position-x": "50%",
           "background-position-y": "50%",
           "background-color": "#eff6ff",
-          "border-width": (ele) => (ele.data("is_compare_picked") ? 5 : 3),
-          "border-color": (ele) => (ele.data("is_compare_picked") ? "#7c3aed" : "#2563eb"),
+          "border-width": 3,
+          "border-color": "#2563eb",
         },
       },
       {
-        selector: "node[!is_center]",
+        selector: "node[?is_ancestor]",
+        style: {
+          shape: "round-rectangle",
+          width: "data(node_w)",
+          height: "data(node_h)",
+          label: "data(label)",
+          "text-valign": "center",
+          "text-halign": "center",
+          "font-size": "11.5px",
+          "font-weight": "bold",
+          color: "#475569",
+          "background-color": "#f1f5f9",
+          "border-width": 1.6,
+          "border-style": "dashed",
+          "border-color": "#94a3b8",
+          opacity: 0.88,
+        },
+      },
+      {
+        selector: "node[!is_center][!is_ancestor]",
         style: {
           shape: "round-rectangle",
           width: "data(node_w)",
@@ -2429,14 +2509,36 @@ function renderBehaviorNetworkGraph(data) {
           "background-position-x": "50%",
           "background-position-y": "50%",
           "background-color": "#ffffff",
-          "border-width": (ele) => (ele.data("is_compare_picked") ? 4.5 : 2),
-          "border-color": (ele) => (ele.data("is_compare_picked") ? "#7c3aed" : "#64748b"),
+          "border-width": 2,
+          "border-color": "#64748b",
         },
       },
       {
-        selector: "edge",
+        selector: "edge[?is_trail]",
         style: {
-          "curve-style": "bezier",
+          "curve-style": "straight",
+          "target-arrow-shape": "triangle",
+          "arrow-scale": 1.0,
+          width: 2.4,
+          "line-style": "dashed",
+          "line-dash-pattern": [6, 4],
+          "line-color": "#94a3b8",
+          "target-arrow-color": "#94a3b8",
+          label: "data(label)",
+          "font-size": "10px",
+          "font-weight": "bold",
+          color: "#475569",
+          "text-background-color": "#f8fafc",
+          "text-background-opacity": 0.94,
+          "text-background-padding": "3px",
+          "text-border-color": "#cbd5e1",
+          "text-border-width": 1,
+        },
+      },
+      {
+        selector: "edge[!is_trail]",
+        style: {
+          "curve-style": "straight",
           "target-arrow-shape": "triangle",
           "arrow-scale": 1.1,
           width: "data(weight)",
@@ -2461,7 +2563,11 @@ function renderBehaviorNetworkGraph(data) {
     layout: { name: "preset", padding: 28 },
   });
 
-  cy.fit(undefined, 28);
+  const focusEles = cy.nodes().filter((el) => {
+    if (el.data("is_center") || !el.data("is_ancestor")) return true;
+    return Number(el.data("step_idx")) >= ancestorIdxs.length - 2;
+  });
+  cy.fit(focusEles.length ? focusEles : undefined, 26);
   attachZoomToolbar(container.parentElement || container, cy);
 
   const tooltip = document.getElementById("net-hover-tooltip");
@@ -2481,12 +2587,16 @@ function renderBehaviorNetworkGraph(data) {
     const d = evt.target.data();
     if (!tooltip || !hoverHeaderEl || !hoverHintEl) return;
 
-    if (state.netCompareMode && !state.netNavMode) {
-      hoverHeaderEl.innerHTML = `<div style="font-weight:800;font-size:13px;">⚖️ ${d.id} — ${d.short_flow}</div>`;
-      hoverHintEl.innerHTML = `👉 Clicca per selezionare/deselezionare per il confronto (max 2)`;
+    const labelId = d.display_id || d.id;
+    if (d.is_ancestor) {
+      hoverHeaderEl.innerHTML = `
+        <div style="font-weight:800;font-size:13px;">↩️ Passo #${Number(d.step_idx) + 1}: ${labelId}</div>
+        <div style="color:#cbd5e1;">${d.short_flow}</div>
+      `;
+      hoverHintEl.innerHTML = `👉 <strong>Clicca</strong> per tornare indietro a questo passo del percorso`;
     } else if (d.is_center) {
       hoverHeaderEl.innerHTML = `
-        <div style="font-weight:800;font-size:13px;">🎯 Behavior Centrale: ${d.id}</div>
+        <div style="font-weight:800;font-size:13px;">🎯 Behavior Attivo: ${labelId}</div>
         <div style="color:#cbd5e1;">${d.short_flow}</div>
       `;
       hoverHintEl.innerHTML = STRINGS.page3_nav_tooltip_center_hint;
@@ -2495,7 +2605,7 @@ function renderBehaviorNetworkGraph(data) {
         ? STRINGS.page3_nav_tooltip_zero_desc
         : `Nel percorso attuale: <strong>${d.confidence_pct}%</strong> (${d.co_pe} PE) · Nuovo TC: <strong>${formatTC(d.combined_tc)}</strong>`;
       hoverHeaderEl.innerHTML = `
-        <div style="font-weight:800;font-size:13px;">🧭 Candidato: ${d.id}</div>
+        <div style="font-weight:800;font-size:13px;">🧭 Candidato: ${labelId}</div>
         <div style="color:#cbd5e1;">${desc}</div>
       `;
       hoverHintEl.innerHTML = STRINGS.page3_nav_tooltip_candidate_hint;
@@ -2504,12 +2614,26 @@ function renderBehaviorNetworkGraph(data) {
         ? `Non si verifica mai insieme a ${centerBeh.id} (<strong>0%</strong> · 0 PE)`
         : `Insieme a ${centerBeh.id} nel <strong>${d.confidence_pct}%</strong> dei casi (${d.co_pe} PE)`;
       hoverHeaderEl.innerHTML = `
-        <div style="font-weight:800;font-size:13px;">🔗 Behavior Collegato: ${d.id}</div>
+        <div style="font-weight:800;font-size:13px;">🔗 Behavior Collegato: ${labelId}</div>
         <div style="color:#cbd5e1;">${desc}</div>
       `;
       hoverHintEl.innerHTML = `👉 <strong>Clicca</strong> per portarlo al centro del Grafo Focale`;
     }
 
+    // Position tooltip in the opposite top corner relative to the hovered node so it never covers candidates
+    const rPos = evt.target.renderedPosition();
+    const boxW = container.clientWidth || 900;
+    if (rPos && rPos.x < boxW * 0.5) {
+      tooltip.style.left = "auto";
+      tooltip.style.right = "14px";
+      tooltip.style.top = "56px";
+      tooltip.style.bottom = "auto";
+    } else {
+      tooltip.style.left = "14px";
+      tooltip.style.right = "auto";
+      tooltip.style.top = "14px";
+      tooltip.style.bottom = "auto";
+    }
     tooltip.classList.remove("hidden");
 
     const behObj = behByIdx.get(Number(d.behavior_idx));
@@ -2547,18 +2671,12 @@ function renderBehaviorNetworkGraph(data) {
   cy.on("tap", "node", (evt) => {
     const d = evt.target.data();
     const bIdx = Number(d.behavior_idx);
-    if (state.netCompareMode && !state.netNavMode) {
-      const pos = state.netCompareSelected.indexOf(bIdx);
-      if (pos >= 0) {
-        state.netCompareSelected.splice(pos, 1);
-      } else {
-        if (state.netCompareSelected.length >= 2) {
-          state.netCompareSelected.shift();
-        }
-        state.netCompareSelected.push(bIdx);
+
+    if (d.is_ancestor) {
+      const stepIdx = Number(d.step_idx);
+      if (!Number.isNaN(stepIdx) && stepIdx >= 0) {
+        loadNavigationStep(state.netNavPath.slice(0, stepIdx + 1));
       }
-      updateNetCompareUi();
-      renderBehaviorNetworkGraph(data);
       return;
     }
 
