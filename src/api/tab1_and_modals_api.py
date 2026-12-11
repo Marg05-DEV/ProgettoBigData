@@ -4,15 +4,15 @@ from typing import List
 
 from flask import Blueprint, jsonify, request
 
-from src.data.store import DataStore, get_store
-from src.services.behavior_detail import compute_behavior_detail
-from src.services.comparison import compare_behaviors
-from src.services.distribution import (
+from src.dataset.dataset_store import DataStore, get_store
+from src.analytics.modal_behavior_detail import compute_behavior_detail
+from src.analytics.modal_compare_venn import compare_behaviors
+from src.analytics.tab1_behaviors_list import (
     compute_behavior_centric_distribution,
     compute_behaviors_analysis,
     compute_situation_table,
 )
-from src.services.stats_utils import compute_tripartite_zones
+from src.analytics.kpi_helpers import compute_tripartite_zones
 
 behaviors_bp = Blueprint("behaviors_routes", __name__)
 

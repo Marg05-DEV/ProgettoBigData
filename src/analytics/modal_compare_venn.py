@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from src.data.store import DataStore
-from src.services.behavior_detail import compute_behavior_detail
+from src.dataset.dataset_store import DataStore
+from src.analytics.modal_behavior_detail import compute_behavior_detail
 
 
 def compare_behaviors(

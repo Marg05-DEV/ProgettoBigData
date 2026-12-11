@@ -1,10 +1,10 @@
-from src.data.abstraction_dag import build_level_dags
-from src.data.behavior_graph import (
+from src.dataset.abstraction_tree import build_level_dags
+from src.dataset.behavior_uml_graph import (
     behavior_to_petri_net_and_dag,
     parse_edge_label,
     parse_node_label,
 )
-from src.data.store import (
+from src.dataset.dataset_store import (
     DEFAULT_DATA_DIR,
     OBJECT_COLOR_POOL,
     DataStore,

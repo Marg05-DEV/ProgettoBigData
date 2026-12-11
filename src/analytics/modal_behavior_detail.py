@@ -3,9 +3,9 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from src.data.behavior_graph import behavior_to_petri_net_and_dag
-from src.data.store import DataStore
-from src.services.stats_utils import _compute_behavior_stats_for_cohort
+from src.dataset.behavior_uml_graph import behavior_to_petri_net_and_dag
+from src.dataset.dataset_store import DataStore
+from src.analytics.kpi_helpers import _compute_behavior_stats_for_cohort
 
 
 def compute_behavior_detail(

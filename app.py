@@ -4,8 +4,8 @@ import os
 
 from flask import Flask
 
-from src.data.store import DEFAULT_DATA_DIR, get_store
-from src.routes import register_routes
+from src.dataset.dataset_store import DEFAULT_DATA_DIR, get_store
+from src.api import register_routes
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 app.config["MAX_CONTENT_LENGTH"] = 250 * 1024 * 1024  # 250 MB upload support

@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, render_template, request
 
 import config.strings as app_strings_module
-from src.data.store import DEFAULT_DATA_DIR, DataStore, get_store, set_store
+from src.dataset.dataset_store import DEFAULT_DATA_DIR, DataStore, get_store, set_store
 
 meta_bp = Blueprint("meta_routes", __name__)
 

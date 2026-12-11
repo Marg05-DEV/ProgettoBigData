@@ -3,9 +3,9 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Set
 
-from src.data.store import DataStore
-from src.services.distribution import compute_behavior_centric_distribution
-from src.services.strategic_map import build_strategic_bubbles
+from src.dataset.dataset_store import DataStore
+from src.analytics.tab1_behaviors_list import compute_behavior_centric_distribution
+from src.analytics.tab3_strategic_map import build_strategic_bubbles
 
 
 def compute_behavior_network_and_quadrant(

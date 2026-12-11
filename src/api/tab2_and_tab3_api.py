@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request
 
-from src.data.store import get_store
-from src.services.exploration import (
+from src.dataset.dataset_store import get_store
+from src.analytics.tab2_exploration import (
     compute_behavior_navigation_step,
     compute_behavior_network_and_quadrant,
 )

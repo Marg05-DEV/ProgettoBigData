@@ -10,7 +10,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from src.data.abstraction_dag import build_level_dags
+from src.dataset.abstraction_tree import build_level_dags
 
 
 # 20 distinct readable colors avoiding red, green, and yellow (reserved for Fast/Med/Slow zones).
@@ -559,7 +559,7 @@ class DataStore:
 # Shared application DataStore singleton
 # ---------------------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_DATA_DIR = Path(os.environ.get("DATA_DIR", str(BASE_DIR / "data")))
+DEFAULT_DATA_DIR = Path(os.environ.get("DATA_DIR", str(BASE_DIR / "media")))
 _STORE: Optional[DataStore] = None
 
 

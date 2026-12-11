@@ -5,7 +5,7 @@ services:
     ports:
       - "8050:8050"
     volumes:
-      - "./data:/app/data:ro"
+      - "./media:/app/media:ro"
       - "./config:/app/config"
       - "./templates:/app/templates"
       - "./static:/app/static"
@@ -14,5 +14,5 @@ services:
     environment:
       - HOST=0.0.0.0
       - PORT=8050
-      - DATA_DIR=/app/data
+      - DATA_DIR=/app/media
     restart: unless-stopped
