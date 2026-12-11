@@ -1622,6 +1622,65 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
 
   renderMiniDonut(data);
 
+  // Render subset / superset inclusion relations (>= 98%) if any exist
+  const incBox = document.getElementById("insp-inclusions-box");
+  if (incBox) {
+    const inc = data.inclusions || {};
+    const incIn = inc.included_in || [];
+    const contains = inc.contains || [];
+    if (incIn.length === 0 && contains.length === 0) {
+      incBox.classList.add("hidden");
+      incBox.innerHTML = "";
+    } else {
+      const currId = data.id;
+      const rowsHtml = [];
+      if (incIn.length > 0) {
+        const pills = incIn
+          .map((x) => {
+            const sym = x.is_equivalent ? "⇔" : "⊂";
+            const pctStr = x.is_exact ? "100%" : `${x.coverage_pct}%`;
+            return `<span class="inc-pill inc-pill-super">
+              <button type="button" class="inc-pill-open" data-bidx="${x.behavior_idx}" title="Apri ${x.id}">${sym} <strong>${x.id}</strong> (${x.inter}/${x.S} PE · ${pctStr})</button>
+              <button type="button" class="inc-pill-cmp" data-bidx="${x.behavior_idx}" title="Confronta ${currId} e ${x.id} con Eulero-Venn">⚖️</button>
+            </span>`;
+          })
+          .join("");
+        rowsHtml.push(
+          `<div class="inc-row"><span class="inc-row-lbl">Incluso in (${currId} ⇒):</span><div class="inc-pills-wrap">${pills}</div></div>`
+        );
+      }
+      if (contains.length > 0) {
+        const pills = contains
+          .map((x) => {
+            const pctStr = x.is_exact ? "100%" : `${x.coverage_pct}%`;
+            return `<span class="inc-pill inc-pill-sub">
+              <button type="button" class="inc-pill-open" data-bidx="${x.behavior_idx}" title="Apri ${x.id}">⊃ <strong>${x.id}</strong> (${x.inter}/${data.global_stats.S} PE · ${x.share_of_curr_pct}%)</button>
+              <button type="button" class="inc-pill-cmp" data-bidx="${x.behavior_idx}" title="Confronta ${currId} e ${x.id} con Eulero-Venn">⚖️</button>
+            </span>`;
+          })
+          .join("");
+        rowsHtml.push(
+          `<div class="inc-row"><span class="inc-row-lbl">Contiene (⇒ ${currId}):</span><div class="inc-pills-wrap">${pills}</div></div>`
+        );
+      }
+      incBox.innerHTML = `<div class="inc-box-title">🔗 Relazioni di Inclusione (≥ 98% co-occorrenza)</div>${rowsHtml.join("")}`;
+      incBox.classList.remove("hidden");
+
+      incBox.querySelectorAll(".inc-pill-open").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          openBehaviorPopup(Number(btn.dataset.bidx), true);
+        });
+      });
+      incBox.querySelectorAll(".inc-pill-cmp").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const otherIdx = Number(btn.dataset.bidx);
+          closeBehaviorPopup(false);
+          runBehaviorComparison([data.behavior_idx, otherIdx]);
+        });
+      });
+    }
+  }
+
   if (recordHistory) {
     pushAppHistory();
   }
@@ -1839,7 +1898,10 @@ function renderExplicitDagCytoscape(container, dagData, sharedActs = [], exclAct
     },
   });
 
-  attachZoomToolbar(container.parentElement || container, cy);
+  const toolbarHost = container.classList.contains("compare-cy-box")
+    ? container
+    : container.parentElement || container;
+  attachZoomToolbar(toolbarHost, cy);
   return cy;
 }
 
@@ -1896,6 +1958,126 @@ async function runBehaviorComparison(overrideIndices = null) {
     <div><strong>Esecuzioni (PE) con entrambi:</strong> ${ov.pe_co_occurrence_count} PE (Jaccard: ${ov.pe_jaccard_pct}%)</div>
   `;
 
+  // Render clean SVG Euler-Venn diagram + proportional log coverage summary
+  const vennBox = document.getElementById("compare-venn-box");
+  if (vennBox && ov.venn && data.items.length === 2) {
+    const v = ov.venn;
+    const itemA = data.items[0];
+    const itemB = data.items[1];
+    const total = Math.max(1, v.total_pe || 1);
+    const pct = (n) => ((100 * n) / total).toFixed(1);
+    const unionCount = v.pe_only_a + v.pe_both + v.pe_only_b;
+    const unionPct = pct(unionCount);
+
+    let badgeHtml = "";
+    let svgHtml = "";
+    let pillsHtml = "";
+
+    if (v.implication === "a_implies_b" || v.implication === "b_implies_a" || v.implication === "equivalent") {
+      const aIsSub = v.implication === "a_implies_b" || (v.implication === "equivalent" && v.pe_a <= v.pe_b);
+      const subItem = aIsSub ? itemA : itemB;
+      const supItem = aIsSub ? itemB : itemA;
+      const subPe = aIsSub ? v.pe_a : v.pe_b;
+      const supPe = aIsSub ? v.pe_b : v.pe_a;
+      const diffPe = Math.max(0, supPe - v.pe_both);
+      const subCov = aIsSub ? v.a_in_b_pct : v.b_in_a_pct;
+
+      badgeHtml =
+        v.implication === "equivalent"
+          ? `<span class="venn-imp-badge equiv"><strong>${itemA.id} ⇔ ${itemB.id}</strong> · Praticamente equivalenti (${v.a_in_b_pct}% / ${v.b_in_a_pct}%)</span>`
+          : `<span class="venn-imp-badge subset"><strong>${subItem.id} ⇒ ${supItem.id}</strong> · Ogni volta che compare ${subItem.id}, compare anche ${supItem.id} (${subCov}% incluso)</span>`;
+
+      // Nested Euler-Venn SVG (outer = superset, inner = subset; readable even when diffPe is 1)
+      const ratio = supPe > 0 ? Math.sqrt(Math.max(0.18, Math.min(0.92, v.pe_both / supPe))) : 0.7;
+      const rOut = 44;
+      const rIn = Math.max(20, Math.min(34, Math.round(rOut * ratio)));
+      const cxOut = 104;
+      const cxIn = diffPe > 0 ? cxOut - (rOut - rIn) + 5 : cxOut;
+
+      svgHtml = `
+        <svg class="venn-svg" viewBox="0 0 280 100" width="280" height="100" aria-label="Diagramma di Eulero-Venn">
+          <rect x="2" y="2" width="276" height="96" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.4" stroke-dasharray="4 3"/>
+          <text x="270" y="15" text-anchor="end" font-size="9.5" font-weight="700" fill="#7e22ce">Log: ${total} PE</text>
+          <circle cx="${cxOut}" cy="54" r="${rOut}" fill="rgba(239,68,68,0.16)" stroke="#dc2626" stroke-width="2"/>
+          <circle cx="${cxIn}" cy="54" r="${rIn}" fill="rgba(37,99,235,0.24)" stroke="#2563eb" stroke-width="2"/>
+          <text x="${cxIn}" y="51" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">${subItem.id}</text>
+          <text x="${cxIn}" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e40af">${v.pe_both} PE</text>
+          <line x1="${cxOut + rOut - 6}" y1="36" x2="174" y2="36" stroke="#dc2626" stroke-width="1.3"/>
+          <text x="178" y="39" font-size="11" font-weight="800" fill="#991b1b">${supItem.id} (${supPe} PE)</text>
+          <text x="178" y="53" font-size="9.5" font-weight="600" fill="#b91c1c">${diffPe > 0 ? `Solo ${supItem.id}: +${diffPe} PE` : "Coincidono al 100%"}</text>
+        </svg>
+      `;
+
+      pillsHtml = `
+        <span class="venn-kpi-chip sub"><strong>${subItem.id}</strong> (sottoinsieme): ${subPe} PE (${pct(subPe)}%)</span>
+        <span class="venn-kpi-chip sup"><strong>${supItem.id}</strong> (sovrainsieme): ${supPe} PE (${pct(supPe)}%)</span>
+        <span class="venn-kpi-chip rest">Solo <strong>${supItem.id}</strong>: ${diffPe} PE</span>
+      `;
+    } else if (v.implication === "disjoint") {
+      badgeHtml = `<span class="venn-imp-badge disjoint"><strong>${itemA.id} ∩ ${itemB.id} = ∅</strong> · Disgiunti (0 PE in comune)</span>`;
+      svgHtml = `
+        <svg class="venn-svg" viewBox="0 0 280 100" width="280" height="100" aria-label="Diagramma di Eulero-Venn">
+          <rect x="2" y="2" width="276" height="96" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.4" stroke-dasharray="4 3"/>
+          <text x="270" y="15" text-anchor="end" font-size="9.5" font-weight="700" fill="#7e22ce">Log: ${total} PE</text>
+          <circle cx="82" cy="54" r="32" fill="rgba(37,99,235,0.22)" stroke="#2563eb" stroke-width="2"/>
+          <text x="82" y="51" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">${itemA.id}</text>
+          <text x="82" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e40af">${v.pe_only_a} PE</text>
+          <text x="140" y="58" text-anchor="middle" font-size="14" font-weight="800" fill="#94a3b8">∅</text>
+          <circle cx="198" cy="54" r="32" fill="rgba(239,68,68,0.18)" stroke="#dc2626" stroke-width="2"/>
+          <text x="198" y="51" text-anchor="middle" font-size="11" font-weight="800" fill="#991b1b">${itemB.id}</text>
+          <text x="198" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">${v.pe_only_b} PE</text>
+        </svg>
+      `;
+      pillsHtml = `
+        <span class="venn-kpi-chip sub">Solo <strong>${itemA.id}</strong>: ${v.pe_only_a} PE (${pct(v.pe_only_a)}%)</span>
+        <span class="venn-kpi-chip sup">Solo <strong>${itemB.id}</strong>: ${v.pe_only_b} PE (${pct(v.pe_only_b)}%)</span>
+      `;
+    } else {
+      badgeHtml = "";
+      svgHtml = `
+        <svg class="venn-svg" viewBox="0 0 280 100" width="280" height="100" aria-label="Diagramma di Eulero-Venn">
+          <rect x="2" y="2" width="276" height="96" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.4" stroke-dasharray="4 3"/>
+          <text x="270" y="15" text-anchor="end" font-size="9.5" font-weight="700" fill="#7e22ce">Log: ${total} PE</text>
+          <circle cx="108" cy="54" r="36" fill="rgba(37,99,235,0.22)" stroke="#2563eb" stroke-width="2"/>
+          <circle cx="164" cy="54" r="36" fill="rgba(239,68,68,0.18)" stroke="#dc2626" stroke-width="2"/>
+          <text x="90" y="51" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1e3a8a">${itemA.id}</text>
+          <text x="90" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e40af">${v.pe_only_a}</text>
+          <text x="136" y="51" text-anchor="middle" font-size="10" font-weight="800" fill="#4c1d95">∩</text>
+          <text x="136" y="64" text-anchor="middle" font-size="9.5" font-weight="800" fill="#4c1d95">${v.pe_both}</text>
+          <text x="182" y="51" text-anchor="middle" font-size="10.5" font-weight="800" fill="#991b1b">${itemB.id}</text>
+          <text x="182" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">${v.pe_only_b}</text>
+        </svg>
+      `;
+      pillsHtml = `
+        <span class="venn-kpi-chip sub">Solo <strong>${itemA.id}</strong>: ${v.pe_only_a} PE</span>
+        <span class="venn-kpi-chip both">Entrambi (<strong>${itemA.id} ∩ ${itemB.id}</strong>): ${v.pe_both} PE</span>
+        <span class="venn-kpi-chip sup">Solo <strong>${itemB.id}</strong>: ${v.pe_only_b} PE</span>
+      `;
+    }
+
+    vennBox.innerHTML = `
+      <div class="venn-layout-grid">
+        <div class="venn-svg-col">${svgHtml}</div>
+        <div class="venn-info-col">
+          <div class="venn-head-row">
+            <span class="venn-title">Relazione Insiemistica (Eulero-Venn)</span>
+            ${badgeHtml}
+          </div>
+          <div class="venn-pills-row">${pillsHtml}</div>
+          <div class="venn-log-cov">
+            <div class="venn-log-cov-lbl">
+              <span>Copertura complessiva sul log (${itemA.id} ∪ ${itemB.id}): <strong>${unionCount} / ${total} PE (${unionPct}%)</strong></span>
+              <span class="muted-text">Altre PE: ${v.pe_neither}</span>
+            </div>
+            <div class="venn-log-bar-track">
+              <div class="venn-log-bar-fill" style="width:${unionPct}%;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   state.compareCyList.forEach((cy) => cy.destroy());
   state.compareCyList = [];
 
@@ -1905,11 +2087,15 @@ async function runBehaviorComparison(overrideIndices = null) {
       (item, idx) => `
       <div class="compare-item-card">
         <div class="compare-item-header">
-          <div>
+          <div class="compare-item-title-row">
             <span class="beh-id-badge">${item.id}</span>
-            <strong style="margin-left:6px;">${item.description.short_name}</strong>
+            <strong>${item.description.short_name}</strong>
           </div>
-          <span>S: <strong>${item.global_stats.S} PE</strong> | TC: <strong>${formatTC(item.global_stats.TC)}</strong></span>
+          <div class="compare-item-kpi-row">
+            <span>S: <strong>${item.global_stats.S} PE</strong> (${item.global_stats.support_pct}%)</span>
+            <span class="muted-text">|</span>
+            <span>TC: <strong>${formatTC(item.global_stats.TC)}</strong></span>
+          </div>
         </div>
         <div class="compare-cy-box" id="cmp-cy-${idx}"></div>
         <div class="compare-item-meta">
@@ -2568,7 +2754,10 @@ function renderBehaviorNetworkGraph(data) {
     return Number(el.data("step_idx")) >= ancestorIdxs.length - 2;
   });
   cy.fit(focusEles.length ? focusEles : undefined, 26);
-  attachZoomToolbar(container.parentElement || container, cy);
+  const toolbarHost = container.classList.contains("compare-cy-box")
+    ? container
+    : container.parentElement || container;
+  attachZoomToolbar(toolbarHost, cy);
 
   const tooltip = document.getElementById("net-hover-tooltip");
   const hoverHeaderEl = document.getElementById("net-hover-header");

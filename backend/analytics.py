@@ -711,6 +711,47 @@ def compute_behavior_detail(
     else:
         classification = "Caso Raro / Eccezione"
 
+    # Compute subset / superset inclusion relations (>= 98% directional containment)
+    included_in: List[Dict[str, Any]] = []
+    contains: List[Dict[str, Any]] = []
+    curr_len = len(beh_set)
+    if curr_len > 0:
+        for other_idx, other_pat in enumerate(patterns):
+            if other_idx == behavior_idx:
+                continue
+            other_set = set(getattr(other_pat, "in_exec_idx", []))
+            other_len = len(other_set)
+            if other_len == 0:
+                continue
+            inter = len(beh_set.intersection(other_set))
+            if inter == 0:
+                continue
+            pct_curr_in_other = 100.0 * inter / curr_len
+            pct_other_in_curr = 100.0 * inter / other_len
+            if pct_curr_in_other >= 98.0 and other_len >= curr_len:
+                included_in.append({
+                    "behavior_idx": other_idx,
+                    "id": f"B{other_idx + 1}",
+                    "S": other_len,
+                    "inter": inter,
+                    "coverage_pct": round(pct_curr_in_other, 1),
+                    "share_of_other_pct": round(pct_other_in_curr, 1),
+                    "is_exact": inter == curr_len,
+                    "is_equivalent": pct_other_in_curr >= 98.0,
+                })
+            elif pct_other_in_curr >= 98.0 and other_len < curr_len:
+                contains.append({
+                    "behavior_idx": other_idx,
+                    "id": f"B{other_idx + 1}",
+                    "S": other_len,
+                    "inter": inter,
+                    "coverage_pct": round(pct_other_in_curr, 1),
+                    "share_of_curr_pct": round(100.0 * inter / curr_len, 1),
+                    "is_exact": inter == other_len,
+                })
+    included_in.sort(key=lambda x: (x["S"], -x["coverage_pct"]))
+    contains.sort(key=lambda x: (-x["S"], -x["coverage_pct"]))
+
     return {
         "cfg_idx": cfg_idx,
         "behavior_idx": behavior_idx,
@@ -732,6 +773,11 @@ def compute_behavior_detail(
         "ocpn": graphs_and_desc["ocpn"],
         "dag": graphs_and_desc["dag"],
         "description": graphs_and_desc["description"],
+        "inclusions": {
+            "included_in": included_in,
+            "contains": contains,
+            "total_pe": store.n_executions,
+        },
     }
 
 
@@ -776,6 +822,40 @@ def compare_behaviors(
             "exclusive_activities": sorted(act_s.difference(other_acts)),
         }
 
+    total_pe = store.n_executions
+    venn: Dict[str, Any] = {"total_pe": total_pe}
+    if len(pe_sets) == 2:
+        s_a = len(pe_sets[0])
+        s_b = len(pe_sets[1])
+        pe_both = len(pe_intersection)
+        pe_only_a = len(pe_sets[0] - pe_sets[1])
+        pe_only_b = len(pe_sets[1] - pe_sets[0])
+        pe_neither = max(0, total_pe - len(pe_union))
+        a_in_b_pct = round(100.0 * pe_both / s_a, 1) if s_a > 0 else 0.0
+        b_in_a_pct = round(100.0 * pe_both / s_b, 1) if s_b > 0 else 0.0
+        if pe_both == 0:
+            implication = "disjoint"
+        elif a_in_b_pct >= 98.0 and b_in_a_pct >= 98.0:
+            implication = "equivalent"
+        elif a_in_b_pct >= 98.0:
+            implication = "a_implies_b"
+        elif b_in_a_pct >= 98.0:
+            implication = "b_implies_a"
+        else:
+            implication = "partial"
+        venn = {
+            "total_pe": total_pe,
+            "pe_a": s_a,
+            "pe_b": s_b,
+            "pe_both": pe_both,
+            "pe_only_a": pe_only_a,
+            "pe_only_b": pe_only_b,
+            "pe_neither": pe_neither,
+            "a_in_b_pct": a_in_b_pct,
+            "b_in_a_pct": b_in_a_pct,
+            "implication": implication,
+        }
+
     return {
         "cfg_idx": cfg_idx,
         "items": items,
@@ -785,6 +865,7 @@ def compare_behaviors(
             "pe_co_occurrence_count": len(pe_intersection),
             "pe_union_count": len(pe_union),
             "pe_jaccard_pct": round(100.0 * jaccard_pe, 2),
+            "venn": venn,
         },
     }
 
@@ -1271,6 +1352,20 @@ def compute_behavior_navigation_step(
     current_pe_pct = round(100.0 * current_pe_count / max(1, total_pe), 1)
     current_mean_tc = steps[-1]["mean_tc"]
 
+    def _beh_activity_set(b_obj: Dict[str, Any]) -> Set[str]:
+        dag_nodes = (b_obj.get("dag") or {}).get("nodes") or []
+        acts: Set[str] = set()
+        for nd in dag_nodes:
+            d = nd.get("data") or {}
+            act = d.get("activity") or d.get("label")
+            if act:
+                acts.add(str(act).strip().lower())
+        return acts
+
+    path_activities: Set[str] = set()
+    for p_idx in clean_path:
+        path_activities.update(_beh_activity_set(beh_by_idx[p_idx]))
+
     top_neighbors: List[Dict[str, Any]] = []
 
     for cand_idx in range(n_behaviors):
@@ -1301,8 +1396,15 @@ def compute_behavior_navigation_step(
             "tc_delta": tc_delta,
             "no_co_occurrence": co_pe == 0,
         }
-        # Exclude near-duplicate / redundant behaviors (>= 98% co-occurrence with current path)
-        if co_pe > 0 and confidence_pct < 98.0:
+        # Exclude near-duplicate / structurally redundant behaviors:
+        # >= 98% co-occurrence with current path AND introduces no new activities
+        cand_acts = _beh_activity_set(b_cand)
+        is_structurally_redundant = (
+            confidence_pct >= 98.0
+            and bool(cand_acts)
+            and cand_acts.issubset(path_activities)
+        )
+        if co_pe > 0 and not is_structurally_redundant:
             top_neighbors.append(entry)
 
     top_neighbors.sort(key=lambda x: (x["confidence_pct"], x["co_pe"]), reverse=True)
