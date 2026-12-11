@@ -811,16 +811,6 @@ function renderBehaviorDistributionChart(data) {
       labels,
       datasets: [
         {
-          type: "line",
-          label: S("page1_chart_density_label", "Curva KDE (Pesata sul Supporto S)"),
-          data: densityCurve,
-          borderColor: "#0f172a",
-          borderWidth: 2.2,
-          pointRadius: 0,
-          tension: 0.4,
-          order: 1,
-        },
-        {
           type: "bar",
           label: S("page1_chart_bars_label", "N° Behaviors (clicca per filtrare)"),
           data: counts,
@@ -829,7 +819,7 @@ function renderBehaviorDistributionChart(data) {
           borderWidth: 1,
           barPercentage: 0.96,
           categoryPercentage: 0.95,
-          order: 2,
+          order: 1,
         },
       ],
     },

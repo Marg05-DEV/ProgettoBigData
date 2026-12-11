@@ -10,6 +10,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from src.data.abstraction_dag import build_level_dags
+
 
 # 20 distinct readable colors avoiding red, green, and yellow (reserved for Fast/Med/Slow zones).
 # Soft desaturated backgrounds with maximally distinct hues; first 8 belong to completely separate families.
@@ -80,319 +82,6 @@ def format_cfg_label(types: List[str], level_names: Dict[str, List[str]], cfg: T
     return ", ".join(parts)
 
 
-def parse_node_label(raw_label: str) -> Dict[str, Any]:
-    """
-    Parse a behavior node label like 'pay order [items:*, orders:1]'
-    into activity name and object cardinalities.
-    """
-    m = re.match(r"^(.*?)\s*\[(.*)\]\s*$", str(raw_label))
-    if not m:
-        return {"activity": str(raw_label).strip(), "objects": [], "raw": str(raw_label)}
-    act = m.group(1).strip()
-    objs_str = m.group(2).strip()
-    objs = []
-    if objs_str and objs_str != "emptyset":
-        for part in objs_str.split(","):
-            part = part.strip()
-            if ":" in part:
-                ot, card = part.split(":", 1)
-                objs.append({"type": ot.strip(), "cardinality": card.strip()})
-            elif part:
-                objs.append({"type": part, "cardinality": "1"})
-    return {"activity": act, "objects": objs, "raw": str(raw_label)}
-
-
-def parse_edge_label(raw_label: str) -> Dict[str, str]:
-    """
-    Parse an edge label like 'items (1->1)' or 'orders (1->*)'
-    """
-    m = re.match(r"^(.*?)\s*\((.*?)\)\s*$", str(raw_label))
-    if not m:
-        return {"object_type": str(raw_label).strip(), "cardinality": "1->1", "raw": str(raw_label)}
-    return {
-        "object_type": m.group(1).strip(),
-        "cardinality": m.group(2).strip(),
-        "raw": str(raw_label),
-    }
-
-
-def behavior_to_petri_net_and_dag(
-    nx_graph,
-    behavior_id: str,
-    cfg_str: str,
-    store: Optional["DataStore"] = None,
-    cfg_tuple: Optional[Tuple[int, ...]] = None,
-    pat: Any = None,
-) -> Dict[str, Any]:
-    """
-    Builds both:
-    1. Direct Behavior DAG (nodes = activities with object cardinalities, edges = object flows)
-    2. Object-Centric Petri Net (OCPN) representation (Transitions = rectangles for activities,
-       Places = circles colored by object type between transitions, plus initial/final places)
-    3. Structured topological & semantic description (activities sequence, loops/reworks,
-       involved object types and cardinalities).
-    """
-    dag_nodes = []
-    dag_edges = []
-    ocpn_nodes = []
-    ocpn_edges = []
-
-    node_list = list(nx_graph.nodes(data=True))
-    parsed_nodes: Dict[Any, Dict[str, Any]] = {}
-    object_types_involved: Dict[str, Set[str]] = {}
-    object_chips_map: Dict[Tuple[str, str], Dict[str, str]] = {}
-    activity_counts: Dict[str, int] = {}
-
-    cfg_ctx = store.build_cfg_resolution_context(cfg_tuple) if (store is not None and cfg_tuple is not None) else None
-    sample_pe_idx = list(getattr(pat, "in_exec_idx", []))[:12] if pat is not None else []
-
-    for n, d in node_list:
-        raw_lbl = d.get("label", str(n))
-        parsed = parse_node_label(raw_lbl)
-        act = parsed["activity"]
-        activity_counts[act] = activity_counts.get(act, 0) + 1
-
-        if store is not None and cfg_ctx is not None:
-            resolved_objs = store.resolve_node_objects(act, parsed["objects"], cfg_ctx, sample_pe_idx)
-        else:
-            resolved_objs = [
-                {
-                    "type": o["type"],
-                    "raw_type": o["type"],
-                    "display": o["type"],
-                    "cardinality": o["cardinality"],
-                }
-                for o in parsed["objects"]
-            ]
-        parsed["objects"] = resolved_objs
-        parsed_nodes[n] = parsed
-
-        obj_Readable = []
-        for obj in resolved_objs:
-            ot = obj["type"]
-            disp = obj["display"]
-            raw_t = obj["raw_type"]
-            c = obj["cardinality"]
-            object_types_involved.setdefault(ot, set()).add(c)
-            object_chips_map[(ot, raw_t)] = {"type": ot, "raw_type": raw_t, "display": disp}
-            obj_Readable.append(f"{disp}: {'molti (*)' if '*' in c else 'singolo (1)'}")
-
-        explicit_label = f"{act.upper()}\n({', '.join(obj_Readable)})" if obj_Readable else act.upper()
-
-        dag_nodes.append({
-            "data": {
-                "id": f"n{n}",
-                "label": explicit_label,
-                "raw_label": raw_lbl,
-                "activity": act,
-                "objects": resolved_objs,
-                "objects_readable": obj_Readable,
-                "node_type": "activity",
-            }
-        })
-        ocpn_nodes.append({
-            "data": {
-                "id": f"t{n}",
-                "label": act,
-                "full_label": raw_lbl,
-                "objects": resolved_objs,
-                "node_type": "transition",
-            }
-        })
-
-    eid = 0
-    place_id = 0
-    edge_relations = []
-
-    # Track incoming/outgoing per object type for source/sink places in OCPN
-    in_deg_by_obj: Dict[Tuple[Any, str], int] = {}
-    out_deg_by_obj: Dict[Tuple[Any, str], int] = {}
-
-    for u, v, d in nx_graph.edges(data=True):
-        labels = d.get("labels")
-        if labels is None:
-            lbl = d.get("label")
-            sorted_lbls = [str(lbl)] if lbl is not None else [""]
-        else:
-            sorted_lbls = sorted(str(l) for l in labels)
-
-        n_lbls = len(sorted_lbls)
-        u_objs = parsed_nodes.get(u, {}).get("objects", [])
-        v_objs = parsed_nodes.get(v, {}).get("objects", [])
-
-        for k, lbl_text in enumerate(sorted_lbls):
-            ep = parse_edge_label(lbl_text)
-            raw_ot = ep["object_type"]
-            card = ep["cardinality"]
-
-            if store is not None and cfg_ctx is not None:
-                ot, disp = store.resolve_edge_object(raw_ot, u_objs, v_objs, cfg_ctx)
-            else:
-                ot, disp = raw_ot, raw_ot
-
-            object_types_involved.setdefault(ot, set()).add(card)
-            object_chips_map[(ot, raw_ot)] = {"type": ot, "raw_type": raw_ot, "display": disp}
-            readable_edge = f"{disp} [{card.replace('->', ' ➔ ')}]"
-
-            dag_edges.append({
-                "data": {
-                    "id": f"e{eid}",
-                    "source": f"n{u}",
-                    "target": f"n{v}",
-                    "label": readable_edge,
-                    "raw_label": lbl_text,
-                    "object_type": ot,
-                    "object_display": disp,
-                    "cardinality": card,
-                    "variable_arc": "*" in card,
-                    "parallel_idx": k,
-                    "parallel_n": n_lbls,
-                }
-            })
-            eid += 1
-
-            # In OCPN, each flow (u -> v) for object type `ot` goes through a Place p
-            pid = f"p{place_id}"
-            place_id += 1
-            cards = card.split("->")
-            c_in = cards[0].strip() if len(cards) > 0 else "1"
-            c_out = cards[1].strip() if len(cards) > 1 else "1"
-
-            ocpn_nodes.append({
-                "data": {
-                    "id": pid,
-                    "label": disp,
-                    "object_type": ot,
-                    "cardinality": card,
-                    "node_type": "place",
-                }
-            })
-            ocpn_edges.append({
-                "data": {
-                    "id": f"pe_in_{pid}",
-                    "source": f"t{u}",
-                    "target": pid,
-                    "label": c_in if c_in != "1" else "",
-                    "cardinality": c_in,
-                    "object_type": ot,
-                    "variable_arc": "*" in c_in,
-                }
-            })
-            ocpn_edges.append({
-                "data": {
-                    "id": f"pe_out_{pid}",
-                    "source": pid,
-                    "target": f"t{v}",
-                    "label": c_out if c_out != "1" else "",
-                    "cardinality": c_out,
-                    "object_type": ot,
-                    "variable_arc": "*" in c_out,
-                }
-            })
-
-            out_deg_by_obj[(u, ot)] = out_deg_by_obj.get((u, ot), 0) + 1
-            in_deg_by_obj[(v, ot)] = in_deg_by_obj.get((v, ot), 0) + 1
-
-            edge_relations.append({
-                "from_activity": parsed_nodes[u]["activity"],
-                "to_activity": parsed_nodes[v]["activity"],
-                "object_type": ot,
-                "object_display": disp,
-                "cardinality": card,
-            })
-
-    # Add start/end places for transitions in OCPN to make it a complete Petri Net
-    for n, parsed in parsed_nodes.items():
-        for obj in parsed["objects"]:
-            ot = obj["type"]
-            card = obj["cardinality"]
-            if in_deg_by_obj.get((n, ot), 0) == 0:
-                pid = f"p_start_{n}_{ot}"
-                ocpn_nodes.append({
-                    "data": {
-                        "id": pid,
-                        "label": f"{ot} (in)",
-                        "object_type": ot,
-                        "node_type": "place_start",
-                    }
-                })
-                ocpn_edges.append({
-                    "data": {
-                        "id": f"pe_start_{n}_{ot}",
-                        "source": pid,
-                        "target": f"t{n}",
-                        "label": card if card != "1" else "",
-                        "cardinality": card,
-                        "object_type": ot,
-                        "variable_arc": "*" in card,
-                    }
-                })
-            if out_deg_by_obj.get((n, ot), 0) == 0:
-                pid = f"p_end_{n}_{ot}"
-                ocpn_nodes.append({
-                    "data": {
-                        "id": pid,
-                        "label": f"{ot} (out)",
-                        "object_type": ot,
-                        "node_type": "place_end",
-                    }
-                })
-                ocpn_edges.append({
-                    "data": {
-                        "id": f"pe_end_{n}_{ot}",
-                        "source": f"t{n}",
-                        "target": pid,
-                        "label": card if card != "1" else "",
-                        "cardinality": card,
-                        "object_type": ot,
-                        "variable_arc": "*" in card,
-                    }
-                })
-
-    # Compute topological sequence and detect loops / repeated activities
-    import networkx as nx
-    has_cycle = not nx.is_directed_acyclic_graph(nx_graph)
-    if not has_cycle:
-        try:
-            topo_order = list(nx.topological_sort(nx_graph))
-        except Exception:
-            topo_order = [n for n, _ in node_list]
-    else:
-        topo_order = [n for n, _ in node_list]
-
-    activity_sequence = [parsed_nodes[n]["activity"] for n in topo_order if n in parsed_nodes]
-    repeated_activities = [act for act, cnt in activity_counts.items() if cnt > 1]
-
-    obj_summary = [
-        {"type": ot, "cardinalities": sorted(list(cards))}
-        for ot, cards in sorted(object_types_involved.items())
-    ]
-    object_chips = [
-        object_chips_map[k]
-        for k in sorted(object_chips_map.keys())
-    ]
-
-    short_name = " ➔ ".join(activity_sequence[:4])
-    if len(activity_sequence) > 4:
-        short_name += f" (+{len(activity_sequence) - 4})"
-
-    return {
-        "dag": {"nodes": dag_nodes, "edges": dag_edges},
-        "ocpn": {"nodes": ocpn_nodes, "edges": ocpn_edges},
-        "description": {
-            "behavior_id": behavior_id,
-            "short_name": short_name or behavior_id,
-            "activity_sequence": activity_sequence,
-            "has_cycle": has_cycle,
-            "repeated_activities": repeated_activities,
-            "objects_involved": obj_summary,
-            "object_chips": object_chips,
-            "edge_relations": edge_relations,
-            "abstraction_level": cfg_str,
-            "n_activities": len(node_list),
-            "n_flows": len(dag_edges),
-        },
-    }
 
 
 class DataStore:
@@ -598,7 +287,7 @@ class DataStore:
         self.primary_kpi = "TC" if "TC" in self.kpis else next(iter(self.kpis.keys()))
 
         # 5b. Reconstruct branching Functional-Dependency DAG (cover_up / depths) per object type
-        self.level_dag = self._build_level_dags(per_type_attrs, obj_types_map)
+        self.level_dag = build_level_dags(self.types, self.level_names, per_type_attrs, obj_types_map)
 
         # 6. Inspect SQLite OCEL metadata if available
         self.activity_object_types = {}
@@ -606,94 +295,6 @@ class DataStore:
             self.ocel_stats = self._inspect_ocel_sqlite(self.sqlite_path)
             self.activity_object_types = self._load_activity_object_types(self.sqlite_path)
 
-    def _build_level_dags(
-        self,
-        per_type_attrs: Dict[str, Any],
-        obj_types_map: Dict[str, str],
-    ) -> Dict[str, Dict[str, Any]]:
-        """
-        Reconstructs the branching abstraction lattice (cover_up + topological depths)
-        for each object type using functional-dependency refinement, matching OC-behaviors.
-        """
-        def _atom_block_keys(oid2val: Dict[str, Any], type_oids: Set[str]) -> Dict[str, Any]:
-            return {
-                oid: ("V", str(oid2val[oid])) if oid in oid2val else ("M", oid)
-                for oid in type_oids
-            }
-
-        def _refines(keys_a: Dict[str, Any], keys_b: Dict[str, Any], type_oids: Set[str]) -> bool:
-            a_to_b: Dict[Any, Any] = {}
-            for oid in type_oids:
-                ka = keys_a[oid]
-                kb = keys_b[oid]
-                prev = a_to_b.get(ka, kb)
-                if prev != kb:
-                    return False
-                a_to_b[ka] = kb
-            return True
-
-        out: Dict[str, Dict[str, Any]] = {}
-        for tau in self.types:
-            names = self.level_names.get(tau, [])
-            type_oids = {oid for oid, t in obj_types_map.items() if t == tau}
-            raw_atoms = per_type_attrs.get(tau, []) if isinstance(per_type_attrs, dict) else []
-            # Align atoms to level_names[1:-1] if available
-            atom_by_name = {a: m for a, m in raw_atoms if isinstance(m, dict)} if isinstance(raw_atoms, list) else {}
-            if len(names) >= 2:
-                middle_names = names[1:-1]
-                atoms = [(nm, atom_by_name[nm]) for nm in middle_names if nm in atom_by_name]
-            else:
-                atoms = []
-
-            n = len(atoms)
-            k_top = n + 1
-            if n == 0 or not type_oids:
-                # Fallback linear chain across whatever levels exist
-                cover_up = {str(i): ([i + 1] if i + 1 < len(names) else []) for i in range(len(names))}
-                depths = {str(i): i for i in range(len(names))}
-                out[tau] = {"cover_up": cover_up, "depths": depths}
-                continue
-
-            block_keys = [_atom_block_keys(m, type_oids) for _, m in atoms]
-            refines = [[i == j for j in range(n)] for i in range(n)]
-            for i in range(n):
-                for j in range(n):
-                    if i != j and _refines(block_keys[i], block_keys[j], type_oids):
-                        refines[i][j] = True
-            strict_lt = [[refines[i][j] and (not refines[j][i]) for j in range(n)] for i in range(n)]
-            atom_cover_up: Dict[int, List[int]] = {i: [] for i in range(n)}
-            atom_cover_dn: Dict[int, List[int]] = {i: [] for i in range(n)}
-            for i in range(n):
-                for j in range(n):
-                    if not strict_lt[i][j]:
-                        continue
-                    if not any(strict_lt[i][m] and strict_lt[m][j] for m in range(n) if m != i and m != j):
-                        atom_cover_up[i].append(j)
-                        atom_cover_dn[j].append(i)
-
-            minimal = [i for i in range(n) if not atom_cover_dn[i]]
-            cover_up_int: Dict[int, List[int]] = {0: sorted(i + 1 for i in minimal), k_top: []}
-            for i in range(n):
-                lv = i + 1
-                ups = sorted(j + 1 for j in atom_cover_up[i])
-                cover_up_int[lv] = ups if ups else [k_top]
-
-            # Longest-path depth from node 0 for clean left-to-right column layout
-            depths_int: Dict[int, int] = {i: 0 for i in range(k_top + 1)}
-            changed = True
-            while changed:
-                changed = False
-                for u, nbrs in cover_up_int.items():
-                    for v in nbrs:
-                        if depths_int[v] < depths_int[u] + 1:
-                            depths_int[v] = depths_int[u] + 1
-                            changed = True
-
-            out[tau] = {
-                "cover_up": {str(k): v for k, v in cover_up_int.items()},
-                "depths": {str(k): v for k, v in depths_int.items()},
-            }
-        return out
 
     def _load_activity_object_types(self, sqlite_path: Path) -> Dict[str, Set[str]]:
         out: Dict[str, Set[str]] = {}
@@ -952,3 +553,24 @@ class DataStore:
                 "compression": float(getattr(run, "compression", 0.0) or 0.0),
             })
         return configs
+
+
+# ---------------------------------------------------------------------------
+# Shared application DataStore singleton
+# ---------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_DATA_DIR = Path(os.environ.get("DATA_DIR", str(BASE_DIR / "data")))
+_STORE: Optional[DataStore] = None
+
+
+def get_store() -> DataStore:
+    global _STORE
+    if _STORE is None:
+        _STORE = DataStore(str(DEFAULT_DATA_DIR))
+    return _STORE
+
+
+def set_store(new_store: DataStore) -> DataStore:
+    global _STORE
+    _STORE = new_store
+    return _STORE
