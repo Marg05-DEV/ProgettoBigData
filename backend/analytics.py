@@ -1249,6 +1249,7 @@ def compute_behavior_navigation_step(
     cfg_idx: int,
     path: List[int],
     k_sigma: float = 1.0,
+    exclude_redundant: bool = True,
 ) -> Dict[str, Any]:
     """
     Computes cumulative Situation Table filtering along a navigation path [B_1, B_2, ..., B_k].
@@ -1400,7 +1401,8 @@ def compute_behavior_navigation_step(
         # >= 98% co-occurrence with current path AND introduces no new activities
         cand_acts = _beh_activity_set(b_cand)
         is_structurally_redundant = (
-            confidence_pct >= 98.0
+            exclude_redundant
+            and confidence_pct >= 98.0
             and bool(cand_acts)
             and cand_acts.issubset(path_activities)
         )

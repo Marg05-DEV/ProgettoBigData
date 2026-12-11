@@ -331,11 +331,14 @@ def api_behavior_navigation_step():
         k_sigma = float(request.args.get("k_sigma", 1.0))
     except ValueError:
         k_sigma = 1.0
+    raw_excl = request.args.get("exclude_redundant", "1").strip().lower()
+    exclude_redundant = raw_excl not in ("0", "false", "no")
     result = compute_behavior_navigation_step(
         store=store,
         cfg_idx=cfg_idx,
         path=path,
         k_sigma=k_sigma,
+        exclude_redundant=exclude_redundant,
     )
     return jsonify(result)
 

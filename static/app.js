@@ -58,6 +58,7 @@ const state = {
   netCompareMode: false,
   netCompareSelected: [],
   netNavMode: true,
+  navExcludeRedundant: true,
   netNavPath: [],
   netNavData: null,
 
@@ -2376,7 +2377,9 @@ async function loadNavigationStep(pathArr) {
   const cleanPath = (pathArr || []).filter((x) => Number.isInteger(x) && x >= 0);
   if (cleanPath.length === 0) return;
 
-  const url = `/api/behavior-navigation-step?cfg_idx=${state.cfgIdx}&path=${cleanPath.join(",")}&k_sigma=1.0`;
+  const url = `/api/behavior-navigation-step?cfg_idx=${state.cfgIdx}&path=${cleanPath.join(",")}&k_sigma=1.0&exclude_redundant=${
+    state.navExcludeRedundant ? 1 : 0
+  }`;
   const res = await fetch(url);
   const navData = await res.json();
   if (navData.status !== "ok") return;
@@ -3412,6 +3415,15 @@ function bindEvents() {
     state.focalTopN = n;
     if (focalVal) focalVal.textContent = String(n);
     if (state.visualData) renderBehaviorNetworkGraph(state.visualData);
+  });
+
+  document.getElementById("chk-nav-exclude-redundant")?.addEventListener("change", (e) => {
+    state.navExcludeRedundant = Boolean(e.target.checked);
+    const activePath =
+      state.netNavPath && state.netNavPath.length
+        ? state.netNavPath
+        : [state.focalBehaviorIdx !== null && state.focalBehaviorIdx !== undefined ? state.focalBehaviorIdx : 0];
+    loadNavigationStep(activePath);
   });
 
   document.getElementById("btn-net-compare-mode")?.addEventListener("click", () => {
