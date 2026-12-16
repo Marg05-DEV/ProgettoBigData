@@ -112,7 +112,7 @@ def compute_behavior_detail(
     else:
         classification = "Caso Raro / Eccezione"
 
-    # Compute subset / superset inclusion relations (>= 98% directional containment)
+    # Compute exact 100% subset / superset inclusion relations
     included_in: List[Dict[str, Any]] = []
     contains: List[Dict[str, Any]] = []
     curr_len = len(beh_set)
@@ -129,26 +129,26 @@ def compute_behavior_detail(
                 continue
             pct_curr_in_other = 100.0 * inter / curr_len
             pct_other_in_curr = 100.0 * inter / other_len
-            if pct_curr_in_other >= 98.0 and other_len >= curr_len:
+            if inter == curr_len and other_len >= curr_len:
                 included_in.append({
                     "behavior_idx": other_idx,
                     "id": f"B{other_idx + 1}",
                     "S": other_len,
                     "inter": inter,
-                    "coverage_pct": round(pct_curr_in_other, 1),
+                    "coverage_pct": 100.0,
                     "share_of_other_pct": round(pct_other_in_curr, 1),
-                    "is_exact": inter == curr_len,
-                    "is_equivalent": pct_other_in_curr >= 98.0,
+                    "is_exact": True,
+                    "is_equivalent": inter == other_len,
                 })
-            elif pct_other_in_curr >= 98.0 and other_len < curr_len:
+            elif inter == other_len and other_len < curr_len:
                 contains.append({
                     "behavior_idx": other_idx,
                     "id": f"B{other_idx + 1}",
                     "S": other_len,
                     "inter": inter,
-                    "coverage_pct": round(pct_other_in_curr, 1),
+                    "coverage_pct": 100.0,
                     "share_of_curr_pct": round(100.0 * inter / curr_len, 1),
-                    "is_exact": inter == other_len,
+                    "is_exact": True,
                 })
     included_in.sort(key=lambda x: (x["S"], -x["coverage_pct"]))
     contains.sort(key=lambda x: (-x["S"], -x["coverage_pct"]))

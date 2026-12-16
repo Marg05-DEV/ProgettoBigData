@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=30" />
+  <link rel="stylesheet" href="/static/style.css?v=31" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -20,20 +20,16 @@
       <div class="brand-logo">{{ s.brand_logo_short | safe }}</div>
       <div>
         <h1 class="brand-title">{{ s.brand_title | safe }}</h1>
-        <div class="brand-subtitle" id="dataset-badge">{{ s.brand_subtitle_loading | safe }}</div>
       </div>
     </div>
 
-    <!-- HORIZONTAL TABS (3 main views, synced with Browser History Back/Forward) -->
+    <!-- HORIZONTAL TABS (2 main views: Behaviors + Dashboard) -->
     <nav class="main-tabs-nav">
       <button class="main-tab-btn active" data-tab="tab-behaviors">
         {{ s.nav_tab1_label | safe }}
       </button>
-      <button class="main-tab-btn" data-tab="tab-visual">
-        🕸️ 2. Esplorazione &amp; Relazioni
-      </button>
-      <button class="main-tab-btn" data-tab="tab-strategic">
-        🎯 3. Mappa Strategica
+      <button class="main-tab-btn" data-tab="tab-dashboard">
+        {{ s.nav_tab2_label | safe }}
       </button>
     </nav>
 
@@ -44,14 +40,22 @@
         </button>
         <div id="topbar-cfg-chips" class="topbar-cfg-chips" title="{{ s.topbar_cfg_btn_tooltip }}"></div>
       </div>
-      <div class="control-item">
-        <label for="select-unit-fmt">{{ s.topbar_unit_label | safe }}</label>
-        <select id="select-unit-fmt">
-          <option value="pretty">{{ s.topbar_unit_pretty | safe }}</option>
-          <option value="raw">{{ s.topbar_unit_raw | safe }}</option>
-        </select>
+      <div class="settings-menu-wrap" id="settings-menu-wrap">
+        <button type="button" class="btn btn-outline settings-trigger-btn" id="btn-topbar-settings" aria-expanded="false" title="{{ s.topbar_settings_tooltip }}">
+          {{ s.topbar_settings_btn | safe }}
+        </button>
+        <div class="settings-popover hidden" id="topbar-settings-popover">
+          <div class="settings-pop-row">
+            <label for="select-unit-fmt">{{ s.topbar_unit_label | safe }}</label>
+            <select id="select-unit-fmt">
+              <option value="pretty">{{ s.topbar_unit_pretty | safe }}</option>
+              <option value="raw">{{ s.topbar_unit_raw | safe }}</option>
+            </select>
+          </div>
+          <div class="settings-pop-divider"></div>
+          <button class="btn btn-outline settings-data-btn" id="btn-open-loader">{{ s.topbar_data_btn | safe }}</button>
+        </div>
       </div>
-      <button class="btn btn-outline" id="btn-open-loader">{{ s.topbar_data_btn | safe }}</button>
     </div>
   </header>
 
@@ -234,9 +238,13 @@
     </section>
 
     <!-- =====================================================================
-         PAGINA 2: ESPLORAZIONE & RELAZIONI TRA BEHAVIORS (FULL WIDTH)
+         PAGINA 2: DASHBOARD (CON SOTTO-NAVIGAZIONE CONFIGURABILE)
          ===================================================================== -->
-    <section id="tab-visual" class="tab-view hidden">
+    <section id="tab-dashboard" class="tab-view hidden">
+      <nav class="dashboard-subnav" id="dashboard-subnav" aria-label="Viste Dashboard"></nav>
+
+      <!-- SOTTO-VISTA 1: ESPLORAZIONE & RELAZIONI TRA BEHAVIORS -->
+      <div id="dash-view-visual" class="dash-subview">
       <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
@@ -309,12 +317,10 @@
             </div>
           </div>
         </div>
-      </section>
+      </div>
 
-    <!-- =====================================================================
-         PAGINA 3: MAPPA STRATEGICA A 4 QUADRANTI (FULL WIDTH + KPI BAR)
-         ===================================================================== -->
-    <section id="tab-strategic" class="tab-view hidden">
+      <!-- SOTTO-VISTA 2: MAPPA STRATEGICA A 4 QUADRANTI -->
+      <div id="dash-view-strategic" class="dash-subview hidden">
       <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
@@ -386,6 +392,16 @@
             <canvas id="beh-quadrant-chart"></canvas>
           </div>
         </div>
+      </div>
+
+      <!-- SOTTO-VISTE PLACEHOLDER (VISTA 3, VISTA 4) -->
+      <div id="dash-view-placeholder" class="dash-subview hidden">
+        <div class="panel-card dash-placeholder-card">
+          <div class="dash-placeholder-icon" id="dash-placeholder-icon">🧩</div>
+          <h3 id="dash-placeholder-title">{{ s.dash_placeholder_title | safe }}</h3>
+          <p class="muted-text" id="dash-placeholder-desc">{{ s.dash_placeholder_desc | safe }}</p>
+        </div>
+      </div>
     </section>
 
   </main>
@@ -398,9 +414,8 @@
       <div class="modal-header">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <span class="beh-id-badge" id="insp-badge-id" style="background:#3b82f6;font-size:14px;padding:3px 10px;">B1</span>
-          <div style="min-width:0;">
+          <div style="min-width:0;display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3 id="insp-title" style="font-size:15.5px;font-weight:800;">{{ s.modal_beh_default_title | safe }}</h3>
               <span class="info-tip-wrap">
                 <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_beh_info_aria }}">ⓘ</button>
                 <span class="info-tip-popover">
@@ -409,15 +424,14 @@
               </span>
             </div>
             <div class="insp-sub-row">
-              <span id="insp-subtitle" style="font-size:11.5px;color:#cbd5e1;"></span>
               <span class="cfg-hover-wrap" id="insp-cfg-hover-wrap">
                 <button type="button" class="cfg-pill-trigger" id="insp-cfg-pill">
                   🎛️ <span id="insp-cfg-pill-text">γ #0</span> ⓘ
                 </button>
                 <div class="cfg-tree-popover" id="insp-cfg-tree-popover"></div>
               </span>
+              <div id="insp-cfg-object-chips" class="insp-cfg-chips"></div>
             </div>
-            <div id="insp-cfg-object-chips" class="insp-cfg-chips"></div>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -508,7 +522,6 @@
         </div>
         <button class="btn-close" id="btn-close-compare-modal" title="Chiudi confronto">✕</button>
       </div>
-      <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
       <div class="compare-venn-box" id="compare-venn-box"></div>
       <div class="compare-grid compare-grid-2col" id="compare-grid"></div>
     </div>
@@ -554,6 +567,11 @@
         <button class="btn-close" id="btn-close-modal">✕</button>
       </div>
       <div class="modal-body">
+        <div class="modal-section" id="loader-dataset-info">
+          <h4>{{ s.loader_dataset_info_title | safe }}</h4>
+          <div id="loader-dataset-chips" class="loader-dataset-chips"></div>
+        </div>
+        <hr class="modal-divider" />
         <div class="modal-section">
           <h4>{{ s.modal_loader_sec1_title | safe }}</h4>
           <div class="folder-input-row">
@@ -624,6 +642,6 @@
     window.STRINGS = {{ s | tojson }};
     const STRINGS = window.STRINGS;
   </script>
-  <script src="/static/app.js?v=30"></script>
+  <script src="/static/app.js?v=31"></script>
 </body>
 </html>
