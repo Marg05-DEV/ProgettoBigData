@@ -25,17 +25,25 @@ STRINGS: Dict[str, str] = {
     "brand_title": "OCPM Behavior Analytics",
     "brand_subtitle_loading": "Caricamento dataset in corso...",
 
-    # Tab di navigazione (2 viste principali)
-    "nav_tab1_label": "📋 1. Lista Behaviors &amp; Distribuzione",
-    "nav_tab2_label": "🕸️ 2. Mappa Visiva &amp; Relazioni Behaviors",
-    "nav_tab3_label": "🕸️ 2. Mappa Visiva &amp; Relazioni Behaviors",
+    # Tab di navigazione (2 schede principali: Behaviors + Dashboard)
+    "nav_tab1_label": "📋 Behaviors",
+    "nav_tab2_label": "📊 Dashboard",
+    "dash_sub_nav_1": "🕸️ 1. Esplorazione &amp; Relazioni",
+    "dash_sub_nav_2": "🎯 2. Mappa Strategica",
+    "dash_sub_nav_3": "🧩 3. Vista 3",
+    "dash_sub_nav_4": "📈 4. Vista 4",
+    "dash_placeholder_title": "Vista in arrivo",
+    "dash_placeholder_desc": "Questa sezione della Dashboard è predisposta per nuove viste di analisi che verranno aggiunte prossimamente.",
 
     # Controlli globali a destra nella topbar
     "topbar_cfg_btn_tooltip": "Apri albero delle configurazioni di astrazione (γ)",
+    "topbar_settings_btn": "⚙️ Setting",
+    "topbar_settings_tooltip": "Impostazioni unità TC e sorgente dati",
     "topbar_unit_label": "Unità TC:",
     "topbar_unit_pretty": "Giorni / Ore / Min",
     "topbar_unit_raw": "Secondi (grezzo)",
     "topbar_data_btn": "📂 Dati",
+    "loader_dataset_info_title": "Dataset Attualmente Importato",
 
     # =========================================================================
     # 1. PAGINA 1: SITUATION TABLE (SINISTRA) & DISTRIBUZIONE / FILTRO (DESTRA)
@@ -237,8 +245,11 @@ STRINGS: Dict[str, str] = {
     "modal_beh_default_title": "Struttura del Behavior",
     "modal_beh_info_aria": "Guida grafo UML",
     "modal_beh_info_tooltip": (
-        "Riquadri = Attività + oggetti coinvolti con molteplicità (<strong>singolo (1)</strong> o "
-        "<strong>molti (*)</strong>). Frecce colorate = flusso di ciascun tipo di oggetto tra attività successive."
+        "Schema UML del Behavior: ogni riquadro blu rappresenta un'attività con gli oggetti coinvolti e "
+        "la relativa molteplicità (<strong>singolo (1)</strong> o <strong>molti (*)</strong>); le frecce "
+        "colorate mostrano il flusso di ciascun oggetto tra attività successive. In basso trovi i KPI "
+        "(<strong>S</strong>, <strong>TC</strong>, <strong>TC̄</strong>, impatto) e le eventuali "
+        "relazioni di inclusione esatta (100%) con sovra-behavior e sotto-behavior."
     ),
     "modal_beh_btn_fit": "🔍 Adatta Grafo",
     "modal_beh_btn_fit_tooltip": "Centra e adatta il grafo",

@@ -1594,16 +1594,16 @@ body {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: flex-start;
-  gap: 34px;
+  align-items: center;
+  gap: 46px;
   width: max-content;
 }
 .dag-depth-col {
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
+  justify-content: center;
   align-items: flex-start;
-  gap: 10px;
+  gap: 22px;
 }
 .tree-arrow {
   color: #94a3b8;
@@ -2017,6 +2017,358 @@ body {
 .beh-uml-hover-hint {
   color: #2563eb;
   font-weight: 700;
+}
+
+/* ============================================================================
+   A1. DASHBOARD SUB-NAVIGATION & PLACEHOLDERS
+   ============================================================================ */
+.dashboard-subnav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.dash-subnav-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 13px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.dash-subnav-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.dash-subnav-btn.active {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+.dash-placeholder-card {
+  padding: 56px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dash-placeholder-icon {
+  font-size: 36px;
+}
+
+/* ============================================================================
+   A2. HEADER SETTINGS POPOVER & DATASET INFO CHIPS
+   ============================================================================ */
+.settings-menu-wrap {
+  position: relative;
+}
+
+.settings-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.settings-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1200;
+  min-width: 245px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.settings-pop-row select {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.settings-pop-divider {
+  height: 1px;
+  background: var(--border-color);
+}
+
+.settings-data-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.loader-dataset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.dataset-info-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  color: #334155;
+}
+
+.dataset-info-chip strong {
+  color: #0f172a;
+}
+
+/* ============================================================================
+   A3. ABSTRACTION TREE: COMPACT DROPDOWN CARD-MENU & BOTTOM BAR
+   ============================================================================ */
+.abs-cfg-menu {
+  position: relative;
+  margin-top: 8px;
+}
+
+.abs-cfg-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.abs-cfg-row:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.abs-cfg-row:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.abs-cfg-row.is-active {
+  border-left: 4px solid #16a34a;
+  background: #f0fdf4;
+  border-color: #86efac;
+  border-left-color: #16a34a;
+}
+
+.abs-cfg-row.is-preview {
+  border-left: 4px solid #2563eb;
+  background: #eff6ff;
+  border-color: #93c5fd;
+  border-left-color: #2563eb;
+}
+
+.abs-cfg-row-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.abs-radio-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.abs-cfg-row.is-active .abs-radio-dot {
+  border-color: #16a34a;
+}
+
+.abs-cfg-row.is-active .abs-radio-dot::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.abs-cfg-row.is-preview .abs-radio-dot {
+  border-color: #2563eb;
+}
+
+.abs-cfg-row.is-preview .abs-radio-dot::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+}
+
+.abs-cfg-state-txt {
+  font-size: 11px;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.abs-cfg-row.is-preview .abs-cfg-state-txt {
+  color: #1d4ed8;
+}
+
+.abs-cfg-row-kpis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.abs-cfg-kpi {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.abs-cfg-kpi-lbl {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.abs-cfg-caret {
+  font-size: 11px;
+  color: #64748b;
+  margin-left: 4px;
+}
+
+.abs-cfg-menu-list {
+  margin-top: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+.abs-bottom-bar {
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.abs-bottom-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.abs-bottom-status {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.abs-bottom-status.is-active {
+  color: #15803d;
+}
+
+.abs-bottom-status.is-preview {
+  color: #1d4ed8;
+}
+
+/* ============================================================================
+   B3. COMPARE MODAL: KPI CARDS
+   ============================================================================ */
+.compare-kpi-grid {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.compare-kpi-card {
+  flex: 1 1 85px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 5px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.compare-kpi-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.compare-kpi-val {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.insp-nlp-desc {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #1e293b;
 }
 
 .abs-cfg-dropdown-bar {
