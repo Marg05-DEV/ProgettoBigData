@@ -310,12 +310,11 @@ def compute_behavior_navigation_step(
             "tc_delta": tc_delta,
             "no_co_occurrence": co_pe == 0,
         }
-        # Exclude near-duplicate / structurally redundant behaviors:
-        # >= 98% co-occurrence with current path AND introduces no new activities
+        # Exclude exact 100% structurally redundant behaviors (co_pe == current_pe_count AND no new activities)
         cand_acts = _beh_activity_set(b_cand)
         is_structurally_redundant = (
             exclude_redundant
-            and confidence_pct >= 98.0
+            and co_pe == current_pe_count
             and bool(cand_acts)
             and cand_acts.issubset(path_activities)
         )

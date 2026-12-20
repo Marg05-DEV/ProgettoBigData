@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from src.dataset.behavior_narrative import generate_behavior_narrative_html
 from src.dataset.behavior_uml_graph import behavior_to_petri_net_and_dag
 from src.dataset.dataset_store import DataStore
 from src.analytics.kpi_helpers import _compute_behavior_stats_for_cohort
@@ -48,31 +49,10 @@ def compute_behavior_detail(
     global_stats = _compute_behavior_stats_for_cohort(beh_set, all_pe_set, kpi_vals, cost_vals)
 
     zone_stats = {}
-    zone_counts_in_beh = {"low": 0, "mid": 0, "high": 0}
     for z_k in ("low", "mid", "high"):
         z_set = set(partition["zones"][z_k]["indices"])
         st = _compute_behavior_stats_for_cohort(beh_set, z_set, kpi_vals, cost_vals)
         zone_stats[z_k] = st
-        zone_counts_in_beh[z_k] = st["S"]
-
-    s_total = max(1, global_stats["S"])
-    pie_zones = {
-        "low": {
-            "label": "Sotto media (Fast)",
-            "count": zone_counts_in_beh["low"],
-            "pct": round(100.0 * zone_counts_in_beh["low"] / s_total, 2),
-        },
-        "mid": {
-            "label": "In media (Mainstream)",
-            "count": zone_counts_in_beh["mid"],
-            "pct": round(100.0 * zone_counts_in_beh["mid"] / s_total, 2),
-        },
-        "high": {
-            "label": "Sopra media (Slow)",
-            "count": zone_counts_in_beh["high"],
-            "pct": round(100.0 * zone_counts_in_beh["high"] / s_total, 2),
-        },
-    }
 
     # Sample scatter points for the chart (PEs with Behavior vs PEs without Behavior)
     pe_zones = partition["pe_zone"]
@@ -112,7 +92,7 @@ def compute_behavior_detail(
     else:
         classification = "Caso Raro / Eccezione"
 
-    # Compute subset / superset inclusion relations (>= 98% directional containment)
+    # Compute exact 100% subset / superset inclusion relations
     included_in: List[Dict[str, Any]] = []
     contains: List[Dict[str, Any]] = []
     curr_len = len(beh_set)
@@ -127,31 +107,38 @@ def compute_behavior_detail(
             inter = len(beh_set.intersection(other_set))
             if inter == 0:
                 continue
-            pct_curr_in_other = 100.0 * inter / curr_len
-            pct_other_in_curr = 100.0 * inter / other_len
-            if pct_curr_in_other >= 98.0 and other_len >= curr_len:
+            if inter == curr_len and other_len >= curr_len:
                 included_in.append({
                     "behavior_idx": other_idx,
                     "id": f"B{other_idx + 1}",
                     "S": other_len,
                     "inter": inter,
-                    "coverage_pct": round(pct_curr_in_other, 1),
-                    "share_of_other_pct": round(pct_other_in_curr, 1),
-                    "is_exact": inter == curr_len,
-                    "is_equivalent": pct_other_in_curr >= 98.0,
+                    "coverage_pct": 100.0,
+                    "share_of_other_pct": round(100.0 * inter / other_len, 1),
+                    "is_exact": True,
+                    "is_equivalent": inter == other_len,
                 })
-            elif pct_other_in_curr >= 98.0 and other_len < curr_len:
+            elif inter == other_len and other_len < curr_len:
                 contains.append({
                     "behavior_idx": other_idx,
                     "id": f"B{other_idx + 1}",
                     "S": other_len,
                     "inter": inter,
-                    "coverage_pct": round(pct_other_in_curr, 1),
+                    "coverage_pct": 100.0,
                     "share_of_curr_pct": round(100.0 * inter / curr_len, 1),
-                    "is_exact": inter == other_len,
+                    "is_exact": True,
                 })
-    included_in.sort(key=lambda x: (x["S"], -x["coverage_pct"]))
-    contains.sort(key=lambda x: (-x["S"], -x["coverage_pct"]))
+    included_in.sort(key=lambda x: (x["S"], x["behavior_idx"]))
+    contains.sort(key=lambda x: (-x["S"], x["behavior_idx"]))
+
+    # Natural-language narrative (Part 1, 5.2)
+    all_acts = list(getattr(store, "activity_object_types", {}).keys())
+    desc_out = dict(graphs_and_desc["description"])
+    desc_out["narrative_html"] = generate_behavior_narrative_html(
+        graphs_and_desc["dag"],
+        all_activities=all_acts,
+        object_types=store.types,
+    )
 
     return {
         "cfg_idx": cfg_idx,
@@ -166,14 +153,13 @@ def compute_behavior_detail(
         },
         "global_stats": global_stats,
         "zone_stats": zone_stats,
-        "pie_zones": pie_zones,
         "scatter": {
             "with_behavior": scatter_in,
             "without_behavior": scatter_out,
         },
         "ocpn": graphs_and_desc["ocpn"],
         "dag": graphs_and_desc["dag"],
-        "description": graphs_and_desc["description"],
+        "description": desc_out,
         "inclusions": {
             "included_in": included_in,
             "contains": contains,

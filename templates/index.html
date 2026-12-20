@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+{% macro info_icon() %}<svg class="info-svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>{% endmacro %}<!DOCTYPE html>
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=30" />
+  <link rel="stylesheet" href="/static/style.css?v=31" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -20,38 +20,45 @@
       <div class="brand-logo">{{ s.brand_logo_short | safe }}</div>
       <div>
         <h1 class="brand-title">{{ s.brand_title | safe }}</h1>
-        <div class="brand-subtitle" id="dataset-badge">{{ s.brand_subtitle_loading | safe }}</div>
       </div>
     </div>
 
-    <!-- HORIZONTAL TABS (3 main views, synced with Browser History Back/Forward) -->
+    <!-- HORIZONTAL TABS (2 main views: Behaviors & Dashboard) -->
     <nav class="main-tabs-nav">
       <button class="main-tab-btn active" data-tab="tab-behaviors">
-        {{ s.nav_tab1_label | safe }}
+        {{ s.nav_tab_behaviors | safe }}
       </button>
-      <button class="main-tab-btn" data-tab="tab-visual">
-        🕸️ 2. Esplorazione &amp; Relazioni
-      </button>
-      <button class="main-tab-btn" data-tab="tab-strategic">
-        🎯 3. Mappa Strategica
+      <button class="main-tab-btn" data-tab="tab-dashboard">
+        {{ s.nav_tab_dashboard | safe }}
       </button>
     </nav>
 
     <div class="global-controls">
-      <div class="control-item topbar-cfg-group">
-        <button class="btn btn-cfg-trigger" id="btn-open-abstraction-modal" title="{{ s.topbar_cfg_btn_tooltip }}">
-          🎛️ <span id="topbar-cfg-label">γ #0 (...)</span>
+      <button type="button" class="btn-cfg-unified" id="btn-open-abstraction-modal" title="{{ s.topbar_cfg_btn_tooltip }}">
+        <span class="topbar-cfg-text" id="topbar-cfg-label">γ #0 (...)</span>
+        <span id="topbar-cfg-chips" class="topbar-cfg-chips"></span>
+      </button>
+
+      <div class="settings-menu-wrap" id="settings-menu-wrap">
+        <button type="button" class="btn-settings-trigger" id="btn-toggle-settings" aria-expanded="false" aria-haspopup="true" title="{{ s.topbar_setting_label }}">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span>{{ s.topbar_setting_label | safe }}</span>
         </button>
-        <div id="topbar-cfg-chips" class="topbar-cfg-chips" title="{{ s.topbar_cfg_btn_tooltip }}"></div>
+        <div class="settings-popover hidden" id="settings-popover">
+          <div class="settings-row">
+            <label for="select-unit-fmt">{{ s.topbar_unit_label | safe }}</label>
+            <select id="select-unit-fmt" class="settings-select">
+              <option value="pretty">{{ s.topbar_unit_pretty | safe }}</option>
+              <option value="raw">{{ s.topbar_unit_raw | safe }}</option>
+            </select>
+          </div>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-data-btn" id="btn-open-loader">{{ s.topbar_data_btn | safe }}</button>
+        </div>
       </div>
-      <div class="control-item">
-        <label for="select-unit-fmt">{{ s.topbar_unit_label | safe }}</label>
-        <select id="select-unit-fmt">
-          <option value="pretty">{{ s.topbar_unit_pretty | safe }}</option>
-          <option value="raw">{{ s.topbar_unit_raw | safe }}</option>
-        </select>
-      </div>
-      <button class="btn btn-outline" id="btn-open-loader">{{ s.topbar_data_btn | safe }}</button>
     </div>
   </header>
 
@@ -69,7 +76,7 @@
             <div class="title-with-info">
               <h2 class="card-title">{{ s.page2_title | safe }}</h2>
               <span class="info-tip-wrap">
-                <button type="button" class="info-btn" aria-label="{{ s.page2_info_aria }}">ⓘ</button>
+                <button type="button" class="info-btn" aria-label="{{ s.page2_info_aria }}">{{ info_icon() }}</button>
                 <span class="info-tip-popover">
                   {{ s.page2_info_tooltip | safe }}
                 </span>
@@ -99,7 +106,7 @@
                     <span class="th-label-wrap">
                       <span>{{ s.kpi_s_symbol | safe }} <span class="sort-arrow" data-col="S">▼</span></span>
                       <span class="info-tip-wrap info-tip-left">
-                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
                         <span class="info-tip-popover">
                           {{ s.kpi_s_tooltip | safe }}
                         </span>
@@ -110,7 +117,7 @@
                     <span class="th-label-wrap">
                       <span>{{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="TC"></span></span>
                       <span class="info-tip-wrap info-tip-left">
-                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
                         <span class="info-tip-popover">
                           {{ s.kpi_tc_tooltip | safe }}
                         </span>
@@ -121,7 +128,7 @@
                     <span class="th-label-wrap">
                       <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> <span class="sort-arrow" data-col="TC_comp"></span></span>
                       <span class="info-tip-wrap info-tip-left">
-                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
                         <span class="info-tip-popover">
                           {{ s.kpi_tc_comp_tooltip | safe }}
                         </span>
@@ -132,7 +139,7 @@
                     <span class="th-label-wrap">
                       <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="improvement"></span></span>
                       <span class="info-tip-wrap info-tip-left">
-                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+                        <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
                         <span class="info-tip-popover">
                           {{ s.kpi_impact_tooltip | safe }}
                         </span>
@@ -164,7 +171,7 @@
               <div class="title-with-info">
                 <h2 class="card-title">{{ s.page1_dist_title | safe }}</h2>
                 <span class="info-tip-wrap">
-                  <button type="button" class="info-btn" aria-label="{{ s.page1_dist_info_aria }}">ⓘ</button>
+                  <button type="button" class="info-btn" aria-label="{{ s.page1_dist_info_aria }}">{{ info_icon() }}</button>
                   <span class="info-tip-popover">
                     {{ s.page1_dist_info_tooltip | safe }}
                   </span>
@@ -234,30 +241,40 @@
     </section>
 
     <!-- =====================================================================
-         PAGINA 2: ESPLORAZIONE & RELAZIONI TRA BEHAVIORS (FULL WIDTH)
+         SEZIONE DASHBOARD (SOTTO-NAVIGAZIONE CONFIGURABILE CON 4 VISTE)
          ===================================================================== -->
-    <section id="tab-visual" class="tab-view hidden">
+    <section id="tab-dashboard" class="tab-view hidden">
+      <nav class="dashboard-subnav" id="dashboard-subnav" aria-label="Viste Dashboard"></nav>
+
+      <!-- SUBVIEW 1: ESPLORAZIONE & RELAZIONI TRA BEHAVIORS -->
+      <div id="tab-visual" class="dashboard-subview">
       <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
               <h2 class="card-title">{{ s.page3_focal_title | safe }}</h2>
               <span class="info-tip-wrap">
-                <button type="button" class="info-btn" aria-label="{{ s.page3_focal_info_aria }}">ⓘ</button>
+                <button type="button" class="info-btn" aria-label="{{ s.page3_focal_info_aria }}">{{ info_icon() }}</button>
                 <span class="info-tip-popover">
                   {{ s.page3_focal_info_tooltip | safe }}
                 </span>
               </span>
             </div>
             <div class="header-actions">
-              <select id="select-focal-beh" class="input-sm" style="max-width:185px;font-weight:700;" title="{{ s.page3_focal_select_tooltip }}"></select>
+              <div class="focal-dd-wrap" id="focal-beh-dropdown-wrap">
+                <button type="button" class="focal-dd-trigger" id="focal-beh-dd-trigger" aria-expanded="false">
+                  <span id="focal-beh-dd-label">B1</span>
+                  <span class="abs-caret">▼</span>
+                </button>
+                <div class="focal-dd-menu hidden" id="focal-beh-dd-menu"></div>
+              </div>
               <div class="slider-control-group">
                 <label for="input-focal-topn">{{ s.page3_focal_links_label | safe }}</label>
                 <input type="range" id="input-focal-topn" class="range-slider range-slider-sm" min="2" max="10" step="1" value="5" />
                 <span id="focal-topn-val" class="slider-val-badge">5</span>
               </div>
-              <label class="beh-group-toggle" title="Nasconde i candidati che compaiono al ≥98% nel percorso attuale senza aggiungere nuove attività">
+              <label class="beh-group-toggle" title="Nasconde i candidati che compaiono al 100% nel percorso attuale senza aggiungere nuove attività">
                 <input type="checkbox" id="chk-nav-exclude-redundant" checked />
-                <span>Escludi ridondanti (≥98%)</span>
+                <span>Escludi inclusi (100%)</span>
               </label>
             </div>
           </div>
@@ -284,7 +301,13 @@
                   <strong id="net-nav-tc-val">-</strong>
                 </span>
                 <span class="net-nav-kpi-pill">
-                  <span class="net-nav-kpi-lbl">Δ vs Media Log:</span>
+                  <span class="net-nav-kpi-lbl">
+                    <span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }}:
+                    <span class="info-tip-wrap info-tip-left">
+                      <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+                      <span class="info-tip-popover">{{ s.kpi_impact_tooltip | safe }}</span>
+                    </span>
+                  </span>
                   <strong id="net-nav-delta-log-val">-</strong>
                 </span>
               </div>
@@ -309,18 +332,16 @@
             </div>
           </div>
         </div>
-      </section>
+      </div>
 
-    <!-- =====================================================================
-         PAGINA 3: MAPPA STRATEGICA A 4 QUADRANTI (FULL WIDTH + KPI BAR)
-         ===================================================================== -->
-    <section id="tab-strategic" class="tab-view hidden">
+      <!-- SUBVIEW 2: MAPPA STRATEGICA A 4 QUADRANTI -->
+      <div id="tab-strategic" class="dashboard-subview hidden">
       <div class="panel-card">
           <div class="card-header">
             <div class="title-with-info">
               <h2 class="card-title">{{ s.page3_bubble_title | safe }}</h2>
               <span class="info-tip-wrap">
-                <button type="button" class="info-btn" aria-label="{{ s.page3_bubble_info_aria }}">ⓘ</button>
+                <button type="button" class="info-btn" aria-label="{{ s.page3_bubble_info_aria }}">{{ info_icon() }}</button>
                 <span class="info-tip-popover">
                   {{ s.page3_bubble_info_tooltip | safe }}
                 </span>
@@ -341,44 +362,37 @@
             </div>
           </div>
 
-          <div class="visual-legend-strip" id="quadrant-filter-strip">
-            <button type="button" class="quad-filter-btn active" data-quad="all">
-              {{ s.page3_bubble_legend_all | safe }} (<span id="qcnt-all">0</span>)
-            </button>
-            <button type="button" class="quad-filter-btn q-high" data-quad="critical_bottleneck">
-              {{ s.page3_bubble_legend_q1 | safe }} (<span id="qcnt-critical_bottleneck">0</span>)
-            </button>
-            <button type="button" class="quad-filter-btn q-low" data-quad="fast_pillar">
-              {{ s.page3_bubble_legend_q2 | safe }} (<span id="qcnt-fast_pillar">0</span>)
-            </button>
-            <button type="button" class="quad-filter-btn q-mid" data-quad="rare_anomaly">
-              {{ s.page3_bubble_legend_q4 | safe }} (<span id="qcnt-rare_anomaly">0</span>)
-            </button>
-            <button type="button" class="quad-filter-btn q-niche" data-quad="fast_niche">
-              {{ s.page3_bubble_legend_q3 | safe }} (<span id="qcnt-fast_niche">0</span>)
-            </button>
-          </div>
-
-          <div class="strategic-kpi-strip" id="strategic-kpi-strip">
-            <div class="strat-kpi-pill">
-              <span class="strat-kpi-lbl">Soglia TC (Media Globale)</span>
-              <strong id="strat-kpi-mean-tc">-</strong>
+          <div class="visual-legend-strip strategic-single-strip" id="quadrant-filter-strip">
+            <div class="strategic-quad-btns">
+              <button type="button" class="quad-filter-btn active" data-quad="all">
+                {{ s.page3_bubble_legend_all | safe }} (<span id="qcnt-all">0</span>)
+              </button>
+              <button type="button" class="quad-filter-btn q-high" data-quad="critical_bottleneck">
+                {{ s.page3_bubble_legend_q1 | safe }} (<span id="qcnt-critical_bottleneck">0</span>)
+              </button>
+              <button type="button" class="quad-filter-btn q-low" data-quad="fast_pillar">
+                {{ s.page3_bubble_legend_q2 | safe }} (<span id="qcnt-fast_pillar">0</span>)
+              </button>
+              <button type="button" class="quad-filter-btn q-mid" data-quad="rare_anomaly">
+                {{ s.page3_bubble_legend_q4 | safe }} (<span id="qcnt-rare_anomaly">0</span>)
+              </button>
+              <button type="button" class="quad-filter-btn q-niche" data-quad="fast_niche">
+                {{ s.page3_bubble_legend_q3 | safe }} (<span id="qcnt-fast_niche">0</span>)
+              </button>
             </div>
-            <div class="strat-kpi-pill">
-              <span class="strat-kpi-lbl">Soglia Supporto (Media Globale)</span>
-              <strong id="strat-kpi-mean-s">-</strong>
-            </div>
-            <div class="strat-kpi-pill">
-              <span class="strat-kpi-lbl">Behaviors Visualizzati</span>
-              <strong id="strat-kpi-count">-</strong>
-            </div>
-            <div class="strat-kpi-pill hidden" id="strat-kpi-sel-tc-pill">
-              <span class="strat-kpi-lbl">TC Medio Quadrante</span>
-              <strong id="strat-kpi-sel-tc">-</strong>
-            </div>
-            <div class="strat-kpi-pill hidden" id="strat-kpi-sel-s-pill">
-              <span class="strat-kpi-lbl">Supporto Medio Quadrante</span>
-              <strong id="strat-kpi-sel-s">-</strong>
+            <div class="strategic-inline-kpis">
+              <span class="strat-kpi-pill hidden" id="strat-kpi-sel-tc-pill">
+                <span class="strat-kpi-lbl">TC Medio Quadrante</span>
+                <strong id="strat-kpi-sel-tc">-</strong>
+              </span>
+              <span class="strat-kpi-pill hidden" id="strat-kpi-sel-s-pill">
+                <span class="strat-kpi-lbl">Supporto Medio Quadrante</span>
+                <strong id="strat-kpi-sel-s">-</strong>
+              </span>
+              <span class="strat-kpi-pill">
+                <span class="strat-kpi-lbl">Behaviors Visualizzati</span>
+                <strong id="strat-kpi-count">-</strong>
+              </span>
             </div>
           </div>
 
@@ -386,6 +400,85 @@
             <canvas id="beh-quadrant-chart"></canvas>
           </div>
         </div>
+      </div>
+
+      <!-- SUBVIEW 3: GERARCHIA DI INCLUSIONE -->
+      <div id="tab-hierarchy" class="dashboard-subview hidden">
+        <div class="panel-card">
+          <div class="card-header">
+            <div class="title-with-info">
+              <h2 class="card-title">{{ s.dash_sub_hierarchy | safe }}</h2>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn" aria-label="Info Gerarchia di inclusione">{{ info_icon() }}</button>
+                <span class="info-tip-popover">
+                  Diagramma di Hasse delle implicazioni esatte al 100% (A ⇒ B: ogni PE con A contiene anche B). Clicca un nodo per il dettaglio o un arco per il confronto.
+                </span>
+              </span>
+            </div>
+            <div class="header-actions">
+              <input type="text" id="hier-search-id" class="input-sm" placeholder="Cerca ID (es. B10)..." style="width:130px;" />
+              <label class="hier-ctrl-lbl">Supporto min:
+                <input type="number" id="hier-min-support" class="input-sm" min="0" value="0" style="width:72px;" />
+              </label>
+              <select id="hier-rel-filter" class="input-sm">
+                <option value="all">Tutte le inclusioni</option>
+                <option value="structural">Solo strutturali (embedding)</option>
+                <option value="empirical">Solo empiriche</option>
+              </select>
+              <button type="button" class="btn btn-xs" id="hier-clear-focus" style="display:none;">Mostra tutto</button>
+            </div>
+          </div>
+          <div class="visual-legend-strip hier-legend-strip">
+            <span class="hier-leg-item"><span class="hier-line-swatch solid"></span> Inclusione strutturale (embedding)</span>
+            <span class="hier-leg-item"><span class="hier-line-swatch dashed"></span> Inclusione solo empirica (PE(A) ⊆ PE(B))</span>
+            <span class="hier-leg-item"><span class="hier-node-swatch equiv"></span> Equivalenti (A ⇔ B)</span>
+            <span id="hier-stats-badge" class="hier-stats-badge"></span>
+          </div>
+          <div class="hierarchy-canvas-box">
+            <div id="hierarchy-cy" class="cy-canvas"></div>
+            <div id="hierarchy-empty-msg" class="dash-placeholder-body hidden">{{ s.dash_hierarchy_empty | safe }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUBVIEW 4: ANALISI TRA LE CONFIGURAZIONI -->
+      <div id="tab-cross-config" class="dashboard-subview hidden">
+        <div class="panel-card">
+          <div class="card-header">
+            <div class="title-with-info">
+              <h2 class="card-title">{{ s.dash_sub_cross_config | safe }}</h2>
+              <span class="info-tip-wrap">
+                <button type="button" class="info-btn" aria-label="Info Analisi tra le configurazioni">{{ info_icon() }}</button>
+                <span class="info-tip-popover">
+                  Confronta un behavior della configurazione attiva con i behavior delle altre configurazioni in base alle Process Execution condivise.
+                </span>
+              </span>
+            </div>
+            <div class="header-actions">
+              <label class="hier-ctrl-lbl">Behavior di partenza:
+                <select id="cross-beh-select" class="input-sm" style="min-width:130px;font-weight:700;"></select>
+              </label>
+            </div>
+          </div>
+          <div class="cross-table-wrap">
+            <table class="data-table cross-config-table">
+              <thead>
+                <tr>
+                  <th style="width:155px;">Config</th>
+                  <th>Behavior</th>
+                  <th style="width:110px;">Jaccard</th>
+                  <th style="width:170px;">Relazione</th>
+                  <th style="width:110px;text-align:right;">Azione</th>
+                </tr>
+              </thead>
+              <tbody id="cross-config-tbody"></tbody>
+            </table>
+            <div id="cross-config-more-wrap" class="cross-more-wrap hidden">
+              <button type="button" class="btn btn-sm" id="btn-cross-show-more">Mostra altri</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
   </main>
@@ -396,43 +489,33 @@
   <div class="modal-overlay hidden" id="behavior-popup-modal">
     <div class="modal-dialog modal-behavior-xl">
       <div class="modal-header">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+        <div class="insp-header-left-row">
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_beh_info_aria }}">{{ info_icon() }}</button>
+            <span class="info-tip-popover">
+              {{ s.modal_beh_info_tooltip | safe }}
+            </span>
+          </span>
           <span class="beh-id-badge" id="insp-badge-id" style="background:#3b82f6;font-size:14px;padding:3px 10px;">B1</span>
-          <div style="min-width:0;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3 id="insp-title" style="font-size:15.5px;font-weight:800;">{{ s.modal_beh_default_title | safe }}</h3>
-              <span class="info-tip-wrap">
-                <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_beh_info_aria }}">ⓘ</button>
-                <span class="info-tip-popover">
-                  {{ s.modal_beh_info_tooltip | safe }}
-                </span>
-              </span>
-            </div>
-            <div class="insp-sub-row">
-              <span id="insp-subtitle" style="font-size:11.5px;color:#cbd5e1;"></span>
-              <span class="cfg-hover-wrap" id="insp-cfg-hover-wrap">
-                <button type="button" class="cfg-pill-trigger" id="insp-cfg-pill">
-                  🎛️ <span id="insp-cfg-pill-text">γ #0</span> ⓘ
-                </button>
-                <div class="cfg-tree-popover" id="insp-cfg-tree-popover"></div>
-              </span>
-            </div>
-            <div id="insp-cfg-object-chips" class="insp-cfg-chips"></div>
-          </div>
+          <span class="cfg-hover-wrap" id="insp-cfg-hover-wrap">
+            <button type="button" class="cfg-pill-trigger" id="insp-cfg-pill">
+              <span id="insp-cfg-pill-text">Config γ #0</span> {{ info_icon() }}
+            </button>
+            <div class="cfg-tree-popover" id="insp-cfg-tree-popover"></div>
+          </span>
+          <div id="insp-cfg-object-chips" class="insp-cfg-chips insp-cfg-chips-inline"></div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <button class="btn btn-xs btn-outline" id="btn-fit-dag" title="{{ s.modal_beh_btn_fit_tooltip }}">{{ s.modal_beh_btn_fit | safe }}</button>
-          <button class="btn-close" id="btn-close-beh-popup" title="{{ s.modal_beh_btn_close_tooltip }}">✕</button>
-        </div>
+        <button class="btn-close" id="btn-close-beh-popup" title="{{ s.modal_beh_btn_close_tooltip }}">✕</button>
       </div>
 
+      <div class="modal-scroll-body">
       <!-- 4 KPI Strip (Paper/Tool Nomenclature + Hover Tooltips) -->
       <div class="insp-kpi-bar">
         <div class="insp-kpi-item">
           <span class="insp-kpi-lbl">
             {{ s.kpi_s_symbol | safe }}
             <span class="info-tip-wrap">
-              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
               <span class="info-tip-popover">{{ s.modal_beh_kpi_s_tooltip | safe }}</span>
             </span>
           </span>
@@ -442,7 +525,7 @@
           <span class="insp-kpi-lbl">
             {{ s.kpi_tc_symbol | safe }}
             <span class="info-tip-wrap">
-              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
               <span class="info-tip-popover">{{ s.modal_beh_kpi_tc_tooltip_prefix | safe }} <span class="b-ref">B1</span>.</span>
             </span>
           </span>
@@ -452,7 +535,7 @@
           <span class="insp-kpi-lbl">
             <span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span>
             <span class="info-tip-wrap">
-              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
               <span class="info-tip-popover">{{ s.modal_beh_kpi_tc_comp_tooltip_prefix | safe }} <span class="b-ref">B1</span>).</span>
             </span>
           </span>
@@ -462,7 +545,7 @@
           <span class="insp-kpi-lbl">
             <span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }}
             <span class="info-tip-wrap info-tip-left">
-              <button type="button" class="info-btn info-btn-sm" tabindex="-1">ⓘ</button>
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
               <span class="info-tip-popover">{{ s.modal_beh_kpi_impact_tooltip | safe }}</span>
             </span>
           </span>
@@ -475,19 +558,12 @@
         <div id="insp-cy" class="cy-canvas"></div>
       </div>
 
-      <!-- Plain-language step explanation + Hollow Ring Donut -->
-      <div class="insp-bottom-summary">
-        <div class="insp-steps-list" id="insp-steps-explanation"></div>
-        <div class="insp-mini-ring-box">
-          <div style="width:74px;height:74px;position:relative;flex-shrink:0;">
-            <canvas id="detail-pie-chart"></canvas>
-          </div>
-          <div id="det-ring-legend" class="ring-mini-legend"></div>
-        </div>
-      </div>
+      <!-- Natural-language narrative (Part 1, 5.2) -->
+      <div class="insp-narrative-box" id="insp-steps-explanation"></div>
 
-      <!-- Subset / Superset Inclusion Relations (>= 98%) -->
-      <div class="insp-inclusions-box hidden" id="insp-inclusions-box"></div>
+      <!-- Subset / Superset Inclusion Relations (2-column layout, 100% exact) -->
+      <div class="insp-inclusions-box" id="insp-inclusions-box"></div>
+      </div>
     </div>
   </div>
 
@@ -500,7 +576,7 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <h3 style="font-size:15.5px;font-weight:800;">{{ s.modal_cmp_title | safe }}</h3>
           <span class="info-tip-wrap">
-            <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_cmp_info_aria }}">ⓘ</button>
+            <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_cmp_info_aria }}">{{ info_icon() }}</button>
             <span class="info-tip-popover">
               {{ s.modal_cmp_info_tooltip | safe }}
             </span>
@@ -508,9 +584,10 @@
         </div>
         <button class="btn-close" id="btn-close-compare-modal" title="Chiudi confronto">✕</button>
       </div>
-      <div class="compare-overlap-banner" id="compare-overlap-banner"></div>
-      <div class="compare-venn-box" id="compare-venn-box"></div>
-      <div class="compare-grid compare-grid-2col" id="compare-grid"></div>
+      <div class="modal-scroll-body">
+        <div class="compare-matrix-section" id="compare-matrix-section"></div>
+        <div class="compare-grid compare-grid-2col" id="compare-grid"></div>
+      </div>
     </div>
   </div>
 
@@ -523,7 +600,7 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <h3 style="font-size:15.5px;font-weight:800;">{{ s.modal_abs_title | safe }}</h3>
           <span class="info-tip-wrap">
-            <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_abs_info_aria }}">ⓘ</button>
+            <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_abs_info_aria }}">{{ info_icon() }}</button>
             <span class="info-tip-popover">
               {{ s.modal_abs_info_tooltip | safe }}
             </span>
@@ -548,12 +625,14 @@
 
   <!-- MODAL FOR DATA SOURCE SELECTION -->
   <div class="modal-overlay hidden" id="loader-modal">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-loader-lg">
       <div class="modal-header">
         <h3>{{ s.modal_loader_title | safe }}</h3>
         <button class="btn-close" id="btn-close-modal">✕</button>
       </div>
       <div class="modal-body">
+        <div class="dataset-info-chips" id="dataset-info-chips"></div>
+        <hr class="modal-divider" />
         <div class="modal-section">
           <h4>{{ s.modal_loader_sec1_title | safe }}</h4>
           <div class="folder-input-row">
@@ -578,13 +657,16 @@
   <div class="modal-overlay hidden" id="nav-steps-modal">
     <div class="modal-dialog modal-nav-steps">
       <div class="modal-header">
-        <div>
+        <div style="display:flex;align-items:center;gap:8px;">
           <h3>{{ s.modal_nav_steps_title | safe }}</h3>
-          <div class="modal-subtitle">{{ s.modal_nav_steps_subtitle | safe }}</div>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn info-btn-dark" aria-label="Info storico step">{{ info_icon() }}</button>
+            <span class="info-tip-popover">{{ s.modal_nav_steps_subtitle | safe }}</span>
+          </span>
         </div>
         <button class="btn-close" id="btn-close-nav-steps-modal" title="{{ s.modal_nav_steps_close_tooltip }}">✕</button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body modal-scroll-body">
         <div class="nav-steps-table-wrap">
           <table class="nav-steps-table">
             <thead>

@@ -166,6 +166,8 @@ def api_behavior_detail(cfg_idx: int, behavior_idx: int):
 def api_compare():
     store = get_store()
     cfg_idx = int(request.args.get("cfg_idx", 0))
+    raw_cfg_b = request.args.get("cfg_b", None)
+    other_cfg_idx = int(raw_cfg_b) if (raw_cfg_b is not None and raw_cfg_b.strip().isdigit()) else None
     kpi_key, partition, _ = _parse_partition_params(store)
     ids_param = request.args.get("ids", "0,1")
     indices: List[int] = []
@@ -179,6 +181,7 @@ def api_compare():
         behavior_indices=indices,
         kpi_key=kpi_key,
         partition=partition,
+        other_cfg_idx=other_cfg_idx,
     )
     return jsonify({"status": "ok", **result})
 

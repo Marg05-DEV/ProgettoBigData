@@ -24,7 +24,9 @@ const state = {
   cfgIdx: 0,
   unitFmt: "pretty", // 'pretty' | 'raw'
   activeTab: "tab-behaviors",
+  activeDashboardView: "tab-visual",
   popupBehaviorIdx: null,
+  absDropdownOpen: false,
 
   // Page 1 collapsible filter panel & KPI-range distribution
   page1FilterCollapsed: true,
@@ -116,6 +118,21 @@ function formatTC(val) {
   return `${num.toLocaleString("it-IT", { maximumFractionDigits: 1 })} s`;
 }
 
+function formatTCDeltaInRefUnit(deltaVal, refVal) {
+  if (deltaVal === null || deltaVal === undefined || Number.isNaN(Number(deltaVal))) return "-";
+  const num = Number(deltaVal);
+  const sign = num > 0 ? "+" : num < 0 ? "-" : "";
+  const av = Math.abs(num);
+  if (state.unitFmt !== "pretty") {
+    return `${sign}${av.toLocaleString("it-IT", { maximumFractionDigits: 1 })} s`;
+  }
+  const refAv = Math.abs(Number(refVal || 0));
+  if (refAv >= 86400) return `${sign}${(av / 86400).toFixed(2)} g`;
+  if (refAv >= 3600) return `${sign}${(av / 3600).toFixed(2)} h`;
+  if (refAv >= 60) return `${sign}${(av / 60).toFixed(1)} min`;
+  return `${sign}${av.toFixed(1)} s`;
+}
+
 // ============================================================================
 // BROWSER HISTORY MANAGER (pushState / popstate)
 // ============================================================================
@@ -187,14 +204,38 @@ async function restoreFromHistoryState(snap) {
 // ============================================================================
 // INITIALIZATION & METADATA
 // ============================================================================
-async function initApp() {
-  bindEvents();
-  setPage1FilterCollapsed(state.page1FilterCollapsed);
-  await loadMetadata();
-  await refreshAll(false);
+function infoIconSvg() {
+  return `<svg class="info-svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+}
 
-  const initSnap = buildHistorySnapshot();
-  window.history.replaceState(initSnap, "", buildUrlHash(initSnap));
+const DASHBOARD_VIEWS = [
+  { id: "tab-visual", labelKey: "dash_sub_visual", fallback: "1. Esplorazione & Relazioni" },
+  { id: "tab-strategic", labelKey: "dash_sub_strategic", fallback: "2. Mappa Strategica" },
+  { id: "tab-hierarchy", labelKey: "dash_sub_hierarchy", fallback: "3. Gerarchia di inclusione" },
+  { id: "tab-cross-config", labelKey: "dash_sub_cross_config", fallback: "4. Analisi tra le configurazioni" },
+];
+
+function renderDashboardSubnav() {
+  const nav = document.getElementById("dashboard-subnav");
+  if (!nav) return;
+  nav.innerHTML = DASHBOARD_VIEWS.map(
+    (v) => `<button type="button" class="dash-subnav-btn ${
+      state.activeDashboardView === v.id ? "active" : ""
+    }" data-subview="${v.id}">${S(v.labelKey, v.fallback)}</button>`
+  ).join("");
+  nav.querySelectorAll(".dash-subnav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchDashboardView(btn.dataset.subview, true));
+  });
+}
+
+function initApp() {
+  bindEvents();
+  renderDashboardSubnav();
+  setPage1FilterCollapsed(state.page1FilterCollapsed);
+  loadMetadata().then(() => refreshAll(false)).then(() => {
+    const initSnap = buildHistorySnapshot();
+    window.history.replaceState(initSnap, "", buildUrlHash(initSnap));
+  });
 
   window.addEventListener("popstate", (e) => {
     if (e.state) {
@@ -211,8 +252,31 @@ async function loadMetadata() {
   const data = await res.json();
   state.meta = data;
 
-  document.getElementById("dataset-badge").textContent =
-    `${data.pkl_file || "Bundle"} — ${data.n_executions} Process Executions | ${data.n_events} Eventi | Oggetto Guida: ${data.leading_type}`;
+  const chipsContainer = document.getElementById("dataset-info-chips");
+  if (chipsContainer) {
+    const fileLabel = data.pkl_file || "Bundle";
+    const peCount = Number(data.n_executions || 0).toLocaleString("it-IT");
+    const evCount = Number(data.n_events || 0).toLocaleString("it-IT");
+    const leadType = data.leading_type || "-";
+    chipsContainer.innerHTML = `
+      <span class="dataset-chip" title="File bundle: ${escapeXml(fileLabel)}">
+        <span class="dataset-chip-lbl">Dataset</span>
+        <strong class="dataset-chip-val dataset-chip-trunc">${escapeXml(fileLabel)}</strong>
+      </span>
+      <span class="dataset-chip" title="${peCount} Process Executions">
+        <span class="dataset-chip-lbl">Process Executions</span>
+        <strong class="dataset-chip-val">${peCount}</strong>
+      </span>
+      <span class="dataset-chip" title="${evCount} Eventi">
+        <span class="dataset-chip-lbl">Eventi</span>
+        <strong class="dataset-chip-val">${evCount}</strong>
+      </span>
+      <span class="dataset-chip" title="Oggetto Guida: ${escapeXml(leadType)}">
+        <span class="dataset-chip-lbl">Oggetto Guida</span>
+        <strong class="dataset-chip-val dataset-chip-trunc">${escapeXml(leadType)}</strong>
+      </span>
+    `;
+  }
 
   document.getElementById("input-folder-path").value = data.data_dir || "";
 
@@ -250,7 +314,6 @@ function updateTopbarCfgLabel() {
         </span>`;
       })
       .join("");
-    chipsEl.title = `Configurazione attiva: ${c.label} — Clicca per cambiare astrazione`;
   }
 }
 
@@ -258,8 +321,14 @@ async function refreshAll(recordHistory = false) {
   updateTopbarCfgLabel();
   state.visualData = null;
   await loadBehaviorDistributionAndList();
-  if (state.activeTab === "tab-visual" || state.activeTab === "tab-strategic") {
-    await loadVisualBehaviorAnalysis();
+  if (state.activeTab === "tab-dashboard") {
+    if (state.activeDashboardView === "tab-visual" || state.activeDashboardView === "tab-strategic") {
+      await loadVisualBehaviorAnalysis();
+    } else if (state.activeDashboardView === "tab-hierarchy") {
+      await loadInclusionHierarchy();
+    } else if (state.activeDashboardView === "tab-cross-config") {
+      await loadCrossConfigAnalysis(true);
+    }
   }
   if (state.popupBehaviorIdx !== null) {
     await openBehaviorPopup(state.popupBehaviorIdx, false);
@@ -617,62 +686,116 @@ function renderAbstractionModalContent() {
   const isCurrent = matched.cfg_idx === state.cfgIdx;
 
   const allCfgs = state.meta.configurations || [];
-  const cfgOptionsHtml = allCfgs
+  // Dynamic tabular column widths with required minimums: Behaviors >=3ch, K >=4ch, Comp/Red >=6.5ch ("100.0%")
+  const maxBehDigits = Math.max(3, ...allCfgs.map((c) => String(c.n_behaviors ?? 0).length));
+  const maxKDigits = Math.max(4, ...allCfgs.map((c) => String(c.K ?? 0).length));
+  const colStyleVars = `--abs-beh-w:${maxBehDigits + 0.5}ch;--abs-k-w:${maxKDigits + 0.5}ch;--abs-pct-w:6.5ch;`;
+
+  const renderCfgRowContent = (c, isTrigger = false) => {
+    const rowIsActive = c.cfg_idx === state.cfgIdx;
+    const rowIsPreview = c.cfg_idx === matched.cfg_idx && !rowIsActive;
+    const compPct = (Number(c.compression || 0) * 100).toFixed(1) + "%";
+    const redPct = (Number(c.reduction || 0) * 100).toFixed(1) + "%";
+    const statusText = rowIsActive
+      ? `<span class="abs-row-status active">${S("modal_abs_status_active", "Attiva")}</span>`
+      : rowIsPreview
+      ? `<span class="abs-row-status preview">${S("modal_abs_status_preview", "In anteprima")}</span>`
+      : "";
+    return `
+      <span class="abs-row-left">
+        <span class="abs-radio ${rowIsActive ? "is-active" : rowIsPreview ? "is-preview" : ""}" aria-hidden="true"></span>
+        <span class="abs-row-id">γ #${c.cfg_idx}</span>
+        <code class="abs-tuple-code">(${c.cfg.join(", ")})</code>
+        ${statusText}
+      </span>
+      <span class="abs-row-kpis">
+        <span class="abs-kpi-pill">
+          <span class="abs-kpi-lbl">${S("modal_abs_kpi_beh_short", "Behaviors")}</span>
+          <strong class="abs-kpi-num abs-col-beh">${c.n_behaviors}</strong>
+        </span>
+        <span class="abs-kpi-pill">
+          <span class="abs-kpi-lbl">${S("modal_abs_kpi_k_short", "Classi Eq. (K)")}</span>
+          <strong class="abs-kpi-num abs-col-k">${c.K}</strong>
+        </span>
+        <span class="abs-kpi-pill">
+          <span class="abs-kpi-lbl">${S("modal_abs_kpi_comp_short", "Compressione")}</span>
+          <strong class="abs-kpi-num abs-col-pct">${compPct}</strong>
+        </span>
+        <span class="abs-kpi-pill">
+          <span class="abs-kpi-lbl">${S("modal_abs_kpi_red_short", "Riduzione")}</span>
+          <strong class="abs-kpi-num abs-col-pct">${redPct}</strong>
+        </span>
+        ${isTrigger ? `<span class="abs-caret">${state.absDropdownOpen ? "▲" : "▼"}</span>` : `<span class="abs-caret-spacer"></span>`}
+      </span>
+    `;
+  };
+
+  const menuRowsHtml = allCfgs
     .map((c) => {
-      const compPct = (Number(c.compression || 0) * 100).toFixed(1);
-      const redPct = (Number(c.reduction || 0) * 100).toFixed(1);
-      const emptyTag = c.n_behaviors === 0 ? " [0 Beh]" : "";
-      return `<option value="${c.cfg_idx}" ${c.cfg_idx === matched.cfg_idx ? "selected" : ""} ${
-        c.n_behaviors === 0 ? "disabled" : ""
-      }>γ #${c.cfg_idx} (${c.cfg.join(", ")}) — ${c.n_behaviors} Beh | K=${c.K} | Comp ${compPct}% | Rid ${redPct}%${emptyTag}</option>`;
+      const rowIsActive = c.cfg_idx === state.cfgIdx;
+      const rowIsSelected = c.cfg_idx === matched.cfg_idx;
+      const isEmpty = c.n_behaviors === 0;
+      const cls = [
+        "abs-dd-row",
+        rowIsActive ? "is-active-cfg" : "",
+        rowIsSelected && !rowIsActive ? "is-preview-cfg" : "",
+        isEmpty ? "is-empty-cfg" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return `<button type="button" class="${cls}" data-cfg-idx="${c.cfg_idx}" ${isEmpty ? "disabled" : ""}>${renderCfgRowContent(c, false)}</button>`;
     })
     .join("");
 
+  const triggerCls = [
+    "abs-dd-trigger",
+    isCurrent ? "is-active-cfg" : "is-preview-cfg",
+  ].join(" ");
+
+  const footerStatusText = isCurrent
+    ? `<span class="abs-footer-status active">${S("modal_abs_status_active", "Attiva")}</span>`
+    : `<span class="abs-footer-status preview">${S("modal_abs_status_preview", "In anteprima")}</span>`;
+
   sumEl.innerHTML = `
-    <div class="abs-cfg-dropdown-bar">
-      <label class="abs-cfg-dropdown-label" for="abs-cfg-dropdown">Selezione rapida (anteprima KPI):</label>
-      <select id="abs-cfg-dropdown" class="abs-cfg-select">${cfgOptionsHtml}</select>
+    <div class="abs-dd-card" id="abs-cfg-dropdown-card" style="${colStyleVars}">
+      <button type="button" class="${triggerCls}" id="abs-dd-trigger" aria-expanded="${state.absDropdownOpen ? "true" : "false"}">
+        ${renderCfgRowContent(matched, true)}
+      </button>
+      <div class="abs-dd-menu ${state.absDropdownOpen ? "" : "hidden"}" id="abs-dd-menu">
+        ${menuRowsHtml}
+      </div>
     </div>
-    <div class="abs-summary-card">
-      <div class="abs-summary-top">
-        <div>
-          <span class="beh-id-badge">γ #${matched.cfg_idx}</span>
-          <code class="abs-tuple-code">(${matched.cfg.join(", ")})</code>
-          ${isCurrent ? `<span class="band-val low" style="margin-left:6px;">✓ Attualmente Attiva</span>` : ""}
-        </div>
-        <button type="button" class="btn btn-primary" id="btn-apply-abstraction-cfg">
-          ${isCurrent ? "✓ Mantieni Configurazione" : "✓ Attiva Questa Configurazione"}
-        </button>
+    <div class="abs-bottom-bar">
+      <div class="abs-bottom-left">
+        <div class="abs-summary-chips">${chipsHtml}</div>
+        ${footerStatusText}
       </div>
-      <div class="abs-summary-chips">${chipsHtml}</div>
-      <div class="abs-summary-metrics">
-        <div class="abs-metric-box">
-          <span class="abs-m-lbl">Behaviors Estratti</span>
-          <strong>${matched.n_behaviors}</strong>
-        </div>
-        <div class="abs-metric-box">
-          <span class="abs-m-lbl">Classi di Equivalenza (K)</span>
-          <strong>${matched.K}</strong>
-        </div>
-        <div class="abs-metric-box">
-          <span class="abs-m-lbl">Compressione</span>
-          <strong>${(matched.compression * 100).toFixed(1)}%</strong>
-        </div>
-        <div class="abs-metric-box">
-          <span class="abs-m-lbl">Riduzione</span>
-          <strong>${(matched.reduction * 100).toFixed(1)}%</strong>
-        </div>
-      </div>
+      <button type="button" class="btn btn-primary" id="btn-apply-abstraction-cfg">
+        ${isCurrent ? S("modal_abs_btn_keep", "✓ Mantieni Configurazione") : S("modal_abs_btn_apply_short", "Applica Configurazione")}
+      </button>
     </div>
   `;
 
-  document.getElementById("abs-cfg-dropdown")?.addEventListener("change", (e) => {
-    const chosenIdx = Number(e.target.value);
-    const chosen = allCfgs.find((c) => c.cfg_idx === chosenIdx);
-    if (chosen) {
-      state.draftCfg = [...chosen.cfg];
-      renderAbstractionModalContent();
-    }
+  document.getElementById("abs-dd-trigger")?.addEventListener("click", () => {
+    state.absDropdownOpen = !state.absDropdownOpen;
+    const menu = document.getElementById("abs-dd-menu");
+    const trig = document.getElementById("abs-dd-trigger");
+    menu?.classList.toggle("hidden", !state.absDropdownOpen);
+    trig?.setAttribute("aria-expanded", String(state.absDropdownOpen));
+    const caret = trig?.querySelector(".abs-caret");
+    if (caret) caret.textContent = state.absDropdownOpen ? "▲" : "▼";
+  });
+
+  sumEl.querySelectorAll(".abs-dd-row:not(:disabled)").forEach((rowBtn) => {
+    rowBtn.addEventListener("click", () => {
+      const chosenIdx = Number(rowBtn.dataset.cfgIdx);
+      const chosen = allCfgs.find((c) => c.cfg_idx === chosenIdx);
+      if (chosen) {
+        state.draftCfg = [...chosen.cfg];
+        state.absDropdownOpen = false;
+        renderAbstractionModalContent();
+      }
+    });
   });
 
   document.getElementById("btn-apply-abstraction-cfg")?.addEventListener("click", () => {
@@ -842,7 +965,7 @@ function renderBehaviorDistributionChart(data) {
         }
       },
       plugins: {
-        legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } },
+        legend: { display: false },
         tooltip: {
           callbacks: {
             title: (items) => {
@@ -1103,7 +1226,7 @@ function topoSortDagNodes(nodes, edges) {
   return ordered;
 }
 
-function buildMiniUmlInnerSvg(b, idPrefix = "t", maxShow = 4) {
+function buildMiniUmlInnerSvg(b, idPrefix = "t", maxCols = 5, maxRows = 3) {
   const dag = b?.dag || { nodes: [], edges: [] };
   const rawNodes = dag.nodes || [];
   const rawEdges = dag.edges || [];
@@ -1111,78 +1234,150 @@ function buildMiniUmlInnerSvg(b, idPrefix = "t", maxShow = 4) {
     return { inner: "", width: 40, height: 22, defs: "" };
   }
 
-  const orderedNodes = topoSortDagNodes(rawNodes, rawEdges);
-  const shownNodes = orderedNodes.slice(0, maxShow);
-  const extraCount = orderedNodes.length - shownNodes.length;
-
-  const boxW = 34;
-  const boxH = 20;
-  const gapX = 24;
-  const padX = 6;
-  const topY = 4;
-
-  const posMap = new Map();
-  shownNodes.forEach((n, idx) => {
-    posMap.set(n.data.id, {
-      x: padX + idx * (boxW + gapX),
-      y: topY,
-      idx,
-    });
-  });
-
-  const markerDefs = [];
-  const markerSeen = new Set();
-  rawEdges.forEach((e) => {
-    const ot = String(e.data.object_type || "");
-    const pal = getObjectColor(ot);
-    const mId = `m_${idPrefix}_${b.behavior_idx}_${ot.replace(/[^a-zA-Z0-9]/g, "_")}`;
-    if (!markerSeen.has(mId)) {
-      markerSeen.add(mId);
-      markerDefs.push(
-        `<marker id="${mId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0.5 L5.5,3 L0,5.5 Z" fill="${pal.border}"/></marker>`
-      );
-    }
-  });
-
+  const byId = new Map(rawNodes.map((n) => [n.data.id, n]));
+  const inDeg = new Map(rawNodes.map((n) => [n.data.id, 0]));
+  const outMap = new Map(rawNodes.map((n) => [n.data.id, []]));
   const pairGroups = new Map();
+
   rawEdges.forEach((e) => {
     const s = e.data.source;
     const t = e.data.target;
-    if (!posMap.has(s) || !posMap.has(t) || s === t) return;
-    const key = s < t ? `${s}__${t}` : `${t}__${s}`;
-    if (!pairGroups.has(key)) pairGroups.set(key, []);
+    if (!byId.has(s) || !byId.has(t) || s === t) return;
+    const key = `${s}->${t}`;
+    if (!pairGroups.has(key)) {
+      pairGroups.set(key, []);
+      outMap.get(s).push(t);
+      inDeg.set(t, (inDeg.get(t) || 0) + 1);
+    }
     pairGroups.get(key).push(e);
   });
 
+  // Compute longest-path depth from roots (column index)
+  const depth = new Map();
+  const roots = rawNodes.filter((n) => (inDeg.get(n.data.id) || 0) === 0).map((n) => n.data.id);
+  const startIds = roots.length ? roots : [rawNodes[0].data.id];
+  const q = [...startIds];
+  startIds.forEach((id) => depth.set(id, 0));
+  let guard = 0;
+  while (q.length && guard < 200) {
+    guard++;
+    const u = q.shift();
+    const du = depth.get(u) || 0;
+    (outMap.get(u) || []).forEach((v) => {
+      if ((depth.get(v) ?? -1) < du + 1) {
+        depth.set(v, du + 1);
+        q.push(v);
+      }
+    });
+  }
+  rawNodes.forEach((n) => {
+    if (!depth.has(n.data.id)) depth.set(n.data.id, 0);
+  });
+
+  // Assign branch rows (stacked in the same column for parallel branches)
+  const rowOf = new Map();
+  const occupied = new Set();
+  const placeBranch = (u, preferredRow) => {
+    if (rowOf.has(u)) return;
+    const c = depth.get(u) || 0;
+    let r = preferredRow;
+    while (occupied.has(`${c}:${r}`)) r++;
+    rowOf.set(u, r);
+    occupied.add(`${c}:${r}`);
+    const kids = (outMap.get(u) || []).slice().sort((a, b2) => {
+      const lenA = (outMap.get(a) || []).length;
+      const lenB = (outMap.get(b2) || []).length;
+      return lenB - lenA;
+    });
+    kids.forEach((v, idx) => placeBranch(v, r + idx));
+  };
+  startIds.forEach((id, i) => placeBranch(id, i));
+  rawNodes.forEach((n) => {
+    if (!rowOf.has(n.data.id)) placeBranch(n.data.id, 0);
+  });
+
+  const shownNodes = [];
+  let hiddenCount = 0;
+  rawNodes.forEach((n) => {
+    const c = depth.get(n.data.id) || 0;
+    const r = rowOf.get(n.data.id) || 0;
+    if (c < maxCols && r < maxRows) {
+      shownNodes.push(n);
+    } else {
+      hiddenCount++;
+    }
+  });
+
+  if (!shownNodes.length) {
+    return { inner: "", width: 40, height: 22, defs: "" };
+  }
+
+  const boxW = 36;
+  const boxH = 20;
+  const gapX = 44;
+  const rowStepY = 46;
+  const padX = 6;
+  const padY = 6;
+
+  const posMap = new Map();
+  let maxShownCol = 0;
+  let maxShownRow = 0;
+  shownNodes.forEach((n) => {
+    const c = depth.get(n.data.id) || 0;
+    const r = rowOf.get(n.data.id) || 0;
+    if (c > maxShownCol) maxShownCol = c;
+    if (r > maxShownRow) maxShownRow = r;
+    posMap.set(n.data.id, {
+      x: padX + c * (boxW + gapX),
+      y: padY + r * rowStepY,
+      c,
+      r,
+    });
+  });
+
+  const formatRelCard = (rawCard) => {
+    const s = String(rawCard || "1->1").replace("->", ":").replace("➔", ":").replace(/\s+/g, "");
+    if (s.includes(":")) return s;
+    return "1:1";
+  };
+
   let edgesSvg = "";
   pairGroups.forEach((group) => {
+    const sId = group[0].data.source;
+    const tId = group[0].data.target;
+    if (!posMap.has(sId) || !posMap.has(tId)) return;
+    const sPos = posMap.get(sId);
+    const tPos = posMap.get(tId);
+    const x1 = sPos.x + boxW;
+    const x2 = tPos.x;
+    const baseY1 = sPos.y + boxH / 2;
+    const baseY2 = tPos.y + boxH / 2;
     const total = group.length;
-    group.forEach((e, gIdx) => {
-      const sPos = posMap.get(e.data.source);
-      const tPos = posMap.get(e.data.target);
-      const forward = sPos.x <= tPos.x;
-      const x1 = forward ? sPos.x + boxW : sPos.x;
-      const x2 = forward ? tPos.x - 1 : tPos.x + boxW + 1;
-      const yMid = topY + boxH / 2;
 
+    group.forEach((e, gIdx) => {
       const ot = String(e.data.object_type || "");
       const pal = getObjectColor(ot);
-      const mId = `m_${idPrefix}_${b.behavior_idx}_${ot.replace(/[^a-zA-Z0-9]/g, "_")}`;
+      const off = total > 1 ? (gIdx - (total - 1) / 2) * 13 : 0;
+      const y1 = baseY1 + off;
+      const y2 = baseY2 + off;
+      const cardTxt = formatRelCard(e.data.cardinality);
 
-      let offset = 0;
-      if (total > 1) {
-        offset = (gIdx - (total - 1) / 2) * 10;
-      } else if (!forward) {
-        offset = 10;
-      }
+      let pathD = "";
+      let bx = (x1 + x2) / 2;
+      let by = (y1 + y2) / 2;
 
-      if (Math.abs(offset) < 0.5) {
-        edgesSvg += `<line x1="${x1}" y1="${yMid}" x2="${x2}" y2="${yMid}" stroke="${pal.border}" stroke-width="1.5" marker-end="url(#${mId})"/>`;
+      if (sPos.r === tPos.r && x2 > x1) {
+        pathD = `M ${x1} ${y1} L ${x2} ${y2}`;
       } else {
-        const cx = (x1 + x2) / 2;
-        const cy = yMid + offset;
-        edgesSvg += `<path d="M ${x1} ${yMid} Q ${cx} ${cy} ${x2} ${yMid}" fill="none" stroke="${pal.border}" stroke-width="1.5" marker-end="url(#${mId})"/>`;
+        const dx = Math.max(16, Math.abs(x2 - x1) * 0.45);
+        pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+        bx = (x1 + x2) / 2;
+        by = (y1 + y2) / 2 + (tPos.r > sPos.r ? 3 : -3);
       }
+
+      edgesSvg += `<path d="${pathD}" fill="none" stroke="${pal.border}" stroke-width="1.6"/>`;
+      edgesSvg += `<rect x="${(bx - 11.5).toFixed(1)}" y="${(by - 6).toFixed(1)}" width="23" height="12" rx="6" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.1"/>`;
+      edgesSvg += `<text x="${bx.toFixed(1)}" y="${(by + 3).toFixed(1)}" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="8" font-weight="800" fill="${pal.text}">${escapeXml(cardTxt)}</text>`;
     });
   });
 
@@ -1222,34 +1417,30 @@ function buildMiniUmlInnerSvg(b, idPrefix = "t", maxShow = 4) {
     }
   });
 
-  let totalW = padX * 2 + shownNodes.length * boxW + Math.max(0, shownNodes.length - 1) * gapX;
-  if (extraCount > 0) {
-    const lastX = padX + (shownNodes.length - 1) * (boxW + gapX) + boxW;
-    const midY = topY + boxH / 2;
-    nodesSvg += `
-      <line x1="${lastX + 2}" y1="${midY}" x2="${lastX + 14}" y2="${midY}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="2.5,2"/>
-      <text x="${lastX + 17}" y="${midY + 3.5}" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="800" fill="#475569">… +${extraCount}</text>
-    `;
-    totalW += 36;
+  let totalW = padX * 2 + (maxShownCol + 1) * boxW + maxShownCol * gapX;
+  const totalH = padY + (maxShownRow + 1) * rowStepY - 4;
+  if (hiddenCount > 0) {
+    const badgeX = totalW + 2;
+    const badgeY = padY + boxH / 2 + 3.5;
+    nodesSvg += `<text x="${badgeX}" y="${badgeY}" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="800" fill="#475569">+${hiddenCount}</text>`;
+    totalW += 26;
   }
-  const totalH = topY + boxH + 15;
 
   return {
-    defs: markerDefs.join(""),
+    defs: "",
     inner: `${edgesSvg}${nodesSvg}`,
     width: totalW,
     height: totalH,
   };
 }
 
-function buildMiniUmlPreviewSvg(b) {
-  const res = buildMiniUmlInnerSvg(b, "tbl", 5);
+function buildMiniUmlPreviewSvg(b, maxCols = 6, maxRows = 3) {
+  const res = buildMiniUmlInnerSvg(b, "tbl", maxCols, maxRows);
   if (!res.inner) return `<span class="muted-text">-</span>`;
 
   return `
     <div class="beh-mini-uml-wrap" data-bidx="${b.behavior_idx}">
       <svg class="beh-mini-uml-svg" width="${res.width}" height="${res.height}" viewBox="0 0 ${res.width} ${res.height}">
-        <defs>${res.defs}</defs>
         ${res.inner}
       </svg>
     </div>
@@ -1290,7 +1481,8 @@ function showBehUmlHoverCard(b, targetEl) {
   if (!card || !cyEl || !b || !b.dag) return;
 
   document.getElementById("hover-uml-id").textContent = b.id;
-  document.getElementById("hover-uml-flow").textContent = b.short_flow || "";
+  const flowEl = document.getElementById("hover-uml-flow");
+  if (flowEl) flowEl.textContent = "";
 
   card.classList.remove("hidden");
   positionUmlHoverCard(card, targetEl);
@@ -1539,9 +1731,6 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   if (data.status !== "ok") return;
 
   document.getElementById("insp-badge-id").textContent = data.id;
-  document.getElementById("insp-title").textContent = data.description.short_name;
-  document.getElementById("insp-subtitle").textContent =
-    `${data.classification} — ${data.description.n_activities} attività, ${data.description.n_flows} flussi`;
   document.querySelectorAll(".b-ref").forEach((el) => (el.textContent = data.id));
 
   // Standardized colored chips + full configuration tree hover popover
@@ -1591,85 +1780,66 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
   }, 60);
 
   const stepsEl = document.getElementById("insp-steps-explanation");
-  const rels = data.description.edge_relations || [];
-  if (rels.length === 0) {
-    stepsEl.innerHTML = `<div>• <strong>Attività singola:</strong> ${data.description.activity_sequence.join(", ")}</div>`;
-  } else {
-    stepsEl.innerHTML =
-      `<div><strong>Passaggi del Behavior (${data.id}):</strong></div>` +
-      rels
-        .slice(0, 5)
-        .map((r, idx) => {
-          const cardDesc = r.cardinality.includes("*") ? "più oggetti (*)" : "singolo oggetto (1 ➔ 1)";
-          const pal = getObjectColor(r.object_type);
-          const objDisp = r.object_display || r.object_type;
-          const chipHtml = `<span class="obj-color-chip obj-color-chip-sm" style="background:${pal.bg};color:${pal.text};border-color:${pal.border};vertical-align:middle;">
-            <span class="obj-color-dot" style="background:${pal.border};"></span>${escapeXml(objDisp)}
-          </span>`;
-          return `<div>${idx + 1}. Da <strong>${r.from_activity}</strong> a <strong>${r.to_activity}</strong> tramite ${chipHtml} (${cardDesc})</div>`;
-        })
-        .join("");
+  if (stepsEl) {
+    const narrative = data.description && data.description.narrative_html;
+    if (narrative) {
+      stepsEl.innerHTML = `<div class="insp-narrative-text">${narrative}</div>`;
+    } else {
+      stepsEl.innerHTML = `<div class="insp-narrative-text muted-text">Nessuna descrizione disponibile.</div>`;
+    }
   }
 
-  renderMiniDonut(data);
-
-  // Render subset / superset inclusion relations (>= 98%) if any exist
+  // Render exact 100% subset / superset inclusion relations in 2 side-by-side columns
   const incBox = document.getElementById("insp-inclusions-box");
   if (incBox) {
     const inc = data.inclusions || {};
     const incIn = inc.included_in || [];
     const contains = inc.contains || [];
-    if (incIn.length === 0 && contains.length === 0) {
-      incBox.classList.add("hidden");
-      incBox.innerHTML = "";
-    } else {
-      const currId = data.id;
-      const rowsHtml = [];
-      if (incIn.length > 0) {
-        const pills = incIn
-          .map((x) => {
-            const sym = x.is_equivalent ? "⇔" : "⊂";
-            const pctStr = x.is_exact ? "100%" : `${x.coverage_pct}%`;
-            return `<span class="inc-pill inc-pill-super">
-              <button type="button" class="inc-pill-open" data-bidx="${x.behavior_idx}" title="Apri ${x.id}">${sym} <strong>${x.id}</strong> (${x.inter}/${x.S} PE · ${pctStr})</button>
-              <button type="button" class="inc-pill-cmp" data-bidx="${x.behavior_idx}" title="Confronta ${currId} e ${x.id} con Eulero-Venn">⚖️</button>
-            </span>`;
-          })
-          .join("");
-        rowsHtml.push(
-          `<div class="inc-row"><span class="inc-row-lbl">Incluso in (${currId} ⇒):</span><div class="inc-pills-wrap">${pills}</div></div>`
-        );
+    const currId = data.id;
+    const renderColList = (list, isSup) => {
+      if (!list.length) {
+        return `<div class="inc-empty-msg">${S("modal_beh_inclusions_empty", "Nessuna relazione di inclusione")}</div>`;
       }
-      if (contains.length > 0) {
-        const pills = contains
-          .map((x) => {
-            const pctStr = x.is_exact ? "100%" : `${x.coverage_pct}%`;
-            return `<span class="inc-pill inc-pill-sub">
-              <button type="button" class="inc-pill-open" data-bidx="${x.behavior_idx}" title="Apri ${x.id}">⊃ <strong>${x.id}</strong> (${x.inter}/${data.global_stats.S} PE · ${x.share_of_curr_pct}%)</button>
-              <button type="button" class="inc-pill-cmp" data-bidx="${x.behavior_idx}" title="Confronta ${currId} e ${x.id} con Eulero-Venn">⚖️</button>
-            </span>`;
-          })
-          .join("");
-        rowsHtml.push(
-          `<div class="inc-row"><span class="inc-row-lbl">Contiene (⇒ ${currId}):</span><div class="inc-pills-wrap">${pills}</div></div>`
-        );
-      }
-      incBox.innerHTML = `<div class="inc-box-title">🔗 Relazioni di Inclusione (≥ 98% co-occorrenza)</div>${rowsHtml.join("")}`;
-      incBox.classList.remove("hidden");
+      return list
+        .map((x) => {
+          const denom = isSup ? x.S : data.global_stats.S;
+          const pctVal = isSup ? x.share_of_other_pct : x.share_of_curr_pct;
+          return `<div class="inc-chip-row">
+            <button type="button" class="inc-chip-id" data-bidx="${x.behavior_idx}" title="Apri dettaglio ${x.id}"><strong>${x.id}</strong></button>
+            <span class="inc-chip-stats">${x.inter}/${denom} PE · <strong>${pctVal}%</strong></span>
+            <button type="button" class="btn btn-xs inc-pill-cmp" data-bidx="${x.behavior_idx}" title="Confronta ${currId} e ${x.id}">Confronta</button>
+          </div>`;
+        })
+        .join("");
+    };
 
-      incBox.querySelectorAll(".inc-pill-open").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          openBehaviorPopup(Number(btn.dataset.bidx), true);
-        });
+    incBox.innerHTML = `
+      <div class="inc-box-title">Relazioni di Inclusione</div>
+      <div class="inc-two-col-grid">
+        <div class="inc-col">
+          <div class="inc-col-head">Contenuto in <span class="inc-col-sub">(${currId} ⇒ sovra-behavior · ${incIn.length})</span></div>
+          <div class="inc-col-list">${renderColList(incIn, true)}</div>
+        </div>
+        <div class="inc-col">
+          <div class="inc-col-head">Contiene <span class="inc-col-sub">(sotto-behavior ⇒ ${currId} · ${contains.length})</span></div>
+          <div class="inc-col-list">${renderColList(contains, false)}</div>
+        </div>
+      </div>
+    `;
+    incBox.classList.remove("hidden");
+
+    incBox.querySelectorAll(".inc-chip-id").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        openBehaviorPopup(Number(btn.dataset.bidx), true);
       });
-      incBox.querySelectorAll(".inc-pill-cmp").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const otherIdx = Number(btn.dataset.bidx);
-          closeBehaviorPopup(false);
-          runBehaviorComparison([data.behavior_idx, otherIdx]);
-        });
+    });
+    incBox.querySelectorAll(".inc-pill-cmp").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const otherIdx = Number(btn.dataset.bidx);
+        closeBehaviorPopup(false);
+        runBehaviorComparison([data.behavior_idx, otherIdx]);
       });
-    }
+    });
   }
 
   if (recordHistory) {
@@ -1932,136 +2102,112 @@ function renderMiniDonut(data) {
 // ============================================================================
 // POP-UP MODAL 2: SIDE-BY-SIDE COMPARISON OF 2 BEHAVIORS
 // ============================================================================
-async function runBehaviorComparison(overrideIndices = null) {
+async function runBehaviorComparison(overrideIndices = null, otherCfgIdx = null) {
   const ids = overrideIndices ? overrideIndices.slice(0, 2) : Array.from(state.checkedBehaviorIndices).slice(0, 2);
   if (ids.length !== 2) return;
 
-  const res = await fetch(`/api/phase3/compare?cfg_idx=${state.cfgIdx}&kpi=TC&ids=${ids.join(",")}`);
+  const cfgBParam = otherCfgIdx !== null && otherCfgIdx !== undefined ? `&cfg_b=${otherCfgIdx}` : "";
+  const res = await fetch(`/api/phase3/compare?cfg_idx=${state.cfgIdx}&kpi=TC&ids=${ids.join(",")}${cfgBParam}`);
   const data = await res.json();
   if (data.status !== "ok") return;
 
   const modal = document.getElementById("compare-popup-modal");
   modal.classList.remove("hidden");
 
-  const ov = data.overlap;
-  document.getElementById("compare-overlap-banner").innerHTML = `
-    <div><strong>Attività in Comune (header verde):</strong> ${ov.shared_activities.join(", ") || "Nessuna"}</div>
-    <div><strong>Esecuzioni (PE) con entrambi:</strong> ${ov.pe_co_occurrence_count} PE (Jaccard: ${ov.pe_jaccard_pct}%)</div>
-  `;
+  const ov = data.overlap || {};
+  const m = ov.matrix || {};
+  const st = ov.structural || {};
+  const matrixSection = document.getElementById("compare-matrix-section");
 
-  // Render clean SVG Euler-Venn diagram + proportional log coverage summary
-  const vennBox = document.getElementById("compare-venn-box");
-  if (vennBox && ov.venn && data.items.length === 2) {
-    const v = ov.venn;
+  if (matrixSection && data.items.length === 2) {
     const itemA = data.items[0];
     const itemB = data.items[1];
-    const total = Math.max(1, v.total_pe || 1);
-    const pct = (n) => ((100 * n) / total).toFixed(1);
-    const unionCount = v.pe_only_a + v.pe_both + v.pe_only_b;
-    const unionPct = pct(unionCount);
+    const labelA = otherCfgIdx !== null && otherCfgIdx !== undefined ? `${itemA.id} (γ#${itemA.cfg_idx})` : itemA.id;
+    const labelB = otherCfgIdx !== null && otherCfgIdx !== undefined ? `${itemB.id} (γ#${itemB.cfg_idx})` : itemB.id;
+    const total = Math.max(1, m.total_pe || 1);
+    const pct = (n) => `${((100 * (n || 0)) / total).toFixed(1)}%`;
 
-    let badgeHtml = "";
-    let svgHtml = "";
-    let pillsHtml = "";
-
-    if (v.implication === "a_implies_b" || v.implication === "b_implies_a" || v.implication === "equivalent") {
-      const aIsSub = v.implication === "a_implies_b" || (v.implication === "equivalent" && v.pe_a <= v.pe_b);
-      const subItem = aIsSub ? itemA : itemB;
-      const supItem = aIsSub ? itemB : itemA;
-      const subPe = aIsSub ? v.pe_a : v.pe_b;
-      const supPe = aIsSub ? v.pe_b : v.pe_a;
-      const diffPe = Math.max(0, supPe - v.pe_both);
-      const subCov = aIsSub ? v.a_in_b_pct : v.b_in_a_pct;
-
-      badgeHtml =
-        v.implication === "equivalent"
-          ? `<span class="venn-imp-badge equiv"><strong>${itemA.id} ⇔ ${itemB.id}</strong> · Praticamente equivalenti (${v.a_in_b_pct}% / ${v.b_in_a_pct}%)</span>`
-          : `<span class="venn-imp-badge subset"><strong>${subItem.id} ⇒ ${supItem.id}</strong> · Ogni volta che compare ${subItem.id}, compare anche ${supItem.id} (${subCov}% incluso)</span>`;
-
-      // Nested Euler-Venn SVG (outer = superset, inner = subset; readable even when diffPe is 1)
-      const ratio = supPe > 0 ? Math.sqrt(Math.max(0.18, Math.min(0.92, v.pe_both / supPe))) : 0.7;
-      const rOut = 44;
-      const rIn = Math.max(20, Math.min(34, Math.round(rOut * ratio)));
-      const cxOut = 104;
-      const cxIn = diffPe > 0 ? cxOut - (rOut - rIn) + 5 : cxOut;
-
-      svgHtml = `
-        <svg class="venn-svg" viewBox="0 0 280 100" width="280" height="100" aria-label="Diagramma di Eulero-Venn">
-          <rect x="2" y="2" width="276" height="96" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.4" stroke-dasharray="4 3"/>
-          <text x="270" y="15" text-anchor="end" font-size="9.5" font-weight="700" fill="#7e22ce">Log: ${total} PE</text>
-          <circle cx="${cxOut}" cy="54" r="${rOut}" fill="rgba(239,68,68,0.16)" stroke="#dc2626" stroke-width="2"/>
-          <circle cx="${cxIn}" cy="54" r="${rIn}" fill="rgba(37,99,235,0.24)" stroke="#2563eb" stroke-width="2"/>
-          <text x="${cxIn}" y="51" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">${subItem.id}</text>
-          <text x="${cxIn}" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e40af">${v.pe_both} PE</text>
-          <line x1="${cxOut + rOut - 6}" y1="36" x2="174" y2="36" stroke="#dc2626" stroke-width="1.3"/>
-          <text x="178" y="39" font-size="11" font-weight="800" fill="#991b1b">${supItem.id} (${supPe} PE)</text>
-          <text x="178" y="53" font-size="9.5" font-weight="600" fill="#b91c1c">${diffPe > 0 ? `Solo ${supItem.id}: +${diffPe} PE` : "Coincidono al 100%"}</text>
-        </svg>
-      `;
-
-      pillsHtml = `
-        <span class="venn-kpi-chip sub"><strong>${subItem.id}</strong> (sottoinsieme): ${subPe} PE (${pct(subPe)}%)</span>
-        <span class="venn-kpi-chip sup"><strong>${supItem.id}</strong> (sovrainsieme): ${supPe} PE (${pct(supPe)}%)</span>
-        <span class="venn-kpi-chip rest">Solo <strong>${supItem.id}</strong>: ${diffPe} PE</span>
-      `;
-    } else if (v.implication === "disjoint") {
-      badgeHtml = `<span class="venn-imp-badge disjoint"><strong>${itemA.id} ∩ ${itemB.id} = ∅</strong> · Disgiunti (0 PE in comune)</span>`;
-      svgHtml = `
-        <svg class="venn-svg" viewBox="0 0 280 100" width="280" height="100" aria-label="Diagramma di Eulero-Venn">
-          <rect x="2" y="2" width="276" height="96" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.4" stroke-dasharray="4 3"/>
-          <text x="270" y="15" text-anchor="end" font-size="9.5" font-weight="700" fill="#7e22ce">Log: ${total} PE</text>
-          <circle cx="82" cy="54" r="32" fill="rgba(37,99,235,0.22)" stroke="#2563eb" stroke-width="2"/>
-          <text x="82" y="51" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">${itemA.id}</text>
-          <text x="82" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e40af">${v.pe_only_a} PE</text>
-          <text x="140" y="58" text-anchor="middle" font-size="14" font-weight="800" fill="#94a3b8">∅</text>
-          <circle cx="198" cy="54" r="32" fill="rgba(239,68,68,0.18)" stroke="#dc2626" stroke-width="2"/>
-          <text x="198" y="51" text-anchor="middle" font-size="11" font-weight="800" fill="#991b1b">${itemB.id}</text>
-          <text x="198" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">${v.pe_only_b} PE</text>
-        </svg>
-      `;
-      pillsHtml = `
-        <span class="venn-kpi-chip sub">Solo <strong>${itemA.id}</strong>: ${v.pe_only_a} PE (${pct(v.pe_only_a)}%)</span>
-        <span class="venn-kpi-chip sup">Solo <strong>${itemB.id}</strong>: ${v.pe_only_b} PE (${pct(v.pe_only_b)}%)</span>
-      `;
-    } else {
-      badgeHtml = "";
-      svgHtml = `
-        <svg class="venn-svg" viewBox="0 0 280 100" width="280" height="100" aria-label="Diagramma di Eulero-Venn">
-          <rect x="2" y="2" width="276" height="96" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.4" stroke-dasharray="4 3"/>
-          <text x="270" y="15" text-anchor="end" font-size="9.5" font-weight="700" fill="#7e22ce">Log: ${total} PE</text>
-          <circle cx="108" cy="54" r="36" fill="rgba(37,99,235,0.22)" stroke="#2563eb" stroke-width="2"/>
-          <circle cx="164" cy="54" r="36" fill="rgba(239,68,68,0.18)" stroke="#dc2626" stroke-width="2"/>
-          <text x="90" y="51" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1e3a8a">${itemA.id}</text>
-          <text x="90" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e40af">${v.pe_only_a}</text>
-          <text x="136" y="51" text-anchor="middle" font-size="10" font-weight="800" fill="#4c1d95">∩</text>
-          <text x="136" y="64" text-anchor="middle" font-size="9.5" font-weight="800" fill="#4c1d95">${v.pe_both}</text>
-          <text x="182" y="51" text-anchor="middle" font-size="10.5" font-weight="800" fill="#991b1b">${itemB.id}</text>
-          <text x="182" y="64" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">${v.pe_only_b}</text>
-        </svg>
-      `;
-      pillsHtml = `
-        <span class="venn-kpi-chip sub">Solo <strong>${itemA.id}</strong>: ${v.pe_only_a} PE</span>
-        <span class="venn-kpi-chip both">Entrambi (<strong>${itemA.id} ∩ ${itemB.id}</strong>): ${v.pe_both} PE</span>
-        <span class="venn-kpi-chip sup">Solo <strong>${itemB.id}</strong>: ${v.pe_only_b} PE</span>
-      `;
+    let impChip = "";
+    if (m.implication === "equivalent") {
+      impChip = `<span class="venn-imp-badge equiv"><strong>${labelA} ⇔ ${labelB}</strong> · Stesso insieme di PE (100%)</span>`;
+    } else if (m.implication === "a_implies_b") {
+      impChip = `<span class="venn-imp-badge subset"><strong>${labelA} ⇒ ${labelB}</strong> · Ogni volta che compare ${labelA}, compare anche ${labelB} (100% incluso)</span>`;
+    } else if (m.implication === "b_implies_a") {
+      impChip = `<span class="venn-imp-badge subset"><strong>${labelB} ⇒ ${labelA}</strong> · Ogni volta che compare ${labelB}, compare anche ${labelA} (100% incluso)</span>`;
+    } else if (m.implication === "disjoint") {
+      impChip = `<span class="venn-imp-badge disjoint"><strong>${labelA} ∩ ${labelB} = ∅</strong> · Disgiunti</span>`;
     }
 
-    vennBox.innerHTML = `
-      <div class="venn-layout-grid">
-        <div class="venn-svg-col">${svgHtml}</div>
-        <div class="venn-info-col">
-          <div class="venn-head-row">
-            <span class="venn-title">Relazione Insiemistica (Eulero-Venn)</span>
-            ${badgeHtml}
+    const deltaVal = m.delta_tc_shared_vs_excl;
+    let deltaHtml = `<span class="muted-text">—</span>`;
+    if (deltaVal !== null && deltaVal !== undefined) {
+      const sign = deltaVal > 0 ? "+" : "";
+      const cls = deltaVal > 0 ? "pos-imp" : deltaVal < 0 ? "neg-imp" : "muted-text";
+      deltaHtml = `<span class="${cls}">${sign}${formatTC(deltaVal)}</span>`;
+    }
+
+    const sharedChips = (st.shared_activities || [])
+      .map((a) => `<span class="cmp-act-chip shared">${escapeXml(a)}</span>`)
+      .join("");
+    const addedA = (st.added_in_a || [])
+      .map((a) => `<span class="cmp-act-chip excl">+${itemA.id}: ${escapeXml(a)}</span>`)
+      .join("");
+    const addedB = (st.added_in_b || [])
+      .map((a) => `<span class="cmp-act-chip excl">+${itemB.id}: ${escapeXml(a)}</span>`)
+      .join("");
+
+    const zeroAB = m.pe_only_a === 0 && m.pe_both > 0;
+    const zeroBA = m.pe_only_b === 0 && m.pe_both > 0;
+
+    matrixSection.innerHTML = `
+      <div class="cmp-top-layout">
+        <div class="cmp-matrix-wrap">
+          <table class="cmp-matrix-table">
+            <thead>
+              <tr>
+                <th>PE (${total})</th>
+                <th>${escapeXml(labelB)} = Y</th>
+                <th>${escapeXml(labelB)} = N</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>${escapeXml(labelA)} = Y</th>
+                <td class="cmp-cell-both"><strong>${m.pe_both ?? 0}</strong><span>${pct(m.pe_both)}</span></td>
+                <td class="${zeroAB ? "cmp-zero-proof" : ""}"><strong>${m.pe_only_a ?? 0}</strong><span>${pct(m.pe_only_a)}</span></td>
+              </tr>
+              <tr>
+                <th>${escapeXml(labelA)} = N</th>
+                <td class="${zeroBA ? "cmp-zero-proof" : ""}"><strong>${m.pe_only_b ?? 0}</strong><span>${pct(m.pe_only_b)}</span></td>
+                <td class="cmp-cell-neither"><strong>${m.pe_neither ?? 0}</strong><span>${pct(m.pe_neither)}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="cmp-right-summary">
+          <div class="cmp-summary-head">
+            <span class="cmp-summary-title">${S("modal_cmp_overlap_prefix", "Sovrapposizione tra behavior")} · <strong>${ov.pe_co_occurrence_count} PE</strong> in comune (Jaccard <strong>${ov.pe_jaccard_pct}%</strong>)</span>
+            ${impChip}
           </div>
-          <div class="venn-pills-row">${pillsHtml}</div>
-          <div class="venn-log-cov">
-            <div class="venn-log-cov-lbl">
-              <span>Copertura complessiva sul log (${itemA.id} ∪ ${itemB.id}): <strong>${unionCount} / ${total} PE (${unionPct}%)</strong></span>
-              <span class="muted-text">Altre PE: ${v.pe_neither}</span>
+          <div class="cmp-kpi-trio">
+            <div class="cmp-mini-kpi">
+              <span class="cmp-mini-kpi-lbl">Jaccard</span>
+              <strong class="cmp-mini-kpi-val">${ov.pe_jaccard_pct}%</strong>
             </div>
-            <div class="venn-log-bar-track">
-              <div class="venn-log-bar-fill" style="width:${unionPct}%;"></div>
+            <div class="cmp-mini-kpi">
+              <span class="cmp-mini-kpi-lbl">PE in comune</span>
+              <strong class="cmp-mini-kpi-val">${ov.pe_co_occurrence_count} PE</strong>
+            </div>
+            <div class="cmp-mini-kpi" title="Differenza tra il TC medio delle PE con solo ${m.broader_id || "il behavior più ampio"} e il TC medio delle PE condivise (positivo = più veloce quando condivisi)">
+              <span class="cmp-mini-kpi-lbl">Δ TC condiviso vs esclusivo</span>
+              <strong class="cmp-mini-kpi-val">${deltaHtml}</strong>
+            </div>
+          </div>
+          <div class="cmp-struct-box">
+            <div class="cmp-struct-title"><strong>Confronto strutturale:</strong> ${escapeXml(st.label || S("modal_cmp_structural_none", "Nessuna relazione strutturale"))}</div>
+            <div class="cmp-struct-chips">
+              ${sharedChips || `<span class="muted-text">Nessuna attività in comune</span>`}
+              ${addedA}${addedB}
             </div>
           </div>
         </div>
@@ -2077,24 +2223,17 @@ async function runBehaviorComparison(overrideIndices = null) {
     .map(
       (item, idx) => `
       <div class="compare-item-card">
-        <div class="compare-item-header">
-          <div class="compare-item-title-row">
-            <span class="beh-id-badge">${item.id}</span>
-            <strong>${item.description.short_name}</strong>
-          </div>
-          <div class="compare-item-kpi-row">
-            <span>S: <strong>${item.global_stats.S} PE</strong> (${item.global_stats.support_pct}%)</span>
-            <span class="muted-text">|</span>
-            <span>TC: <strong>${formatTC(item.global_stats.TC)}</strong></span>
+        <div class="compare-item-header compare-item-header-clean">
+          <span class="beh-id-badge">${item.id}${otherCfgIdx !== null && otherCfgIdx !== undefined ? ` · γ #${item.cfg_idx}` : ""}</span>
+          <div class="cmp-card-kpi-strip">
+            <div class="cmp-card-kpi"><span>S</span><strong>${item.global_stats.S} PE (${item.global_stats.support_pct}%)</strong></div>
+            <div class="cmp-card-kpi"><span>TC</span><strong>${formatTC(item.global_stats.TC)}</strong></div>
+            <div class="cmp-card-kpi"><span><span class="kpi-overline">TC</span> &minus; TC</span><strong class="${
+              item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"
+            }">${item.global_stats.improvement > 0 ? "+" : ""}${formatTC(item.global_stats.improvement)}</strong></div>
           </div>
         </div>
         <div class="compare-cy-box" id="cmp-cy-${idx}"></div>
-        <div class="compare-item-meta">
-          <div><strong>Attività Esclusive (header ambra):</strong> ${item.comparison_highlights.exclusive_activities.join(", ") || "Nessuna"}</div>
-          <div><strong>Impatto (<span class="kpi-overline">TC</span> &minus; TC):</strong> <span class="${
-            item.global_stats.improvement >= 0 ? "pos-imp" : "neg-imp"
-          }">${formatTC(item.global_stats.improvement)}</span></div>
-        </div>
       </div>`
     )
     .join("");
@@ -2140,23 +2279,39 @@ async function loadVisualBehaviorAnalysis() {
     state.focalBehaviorIdx = data.default_focal_idx !== undefined ? data.default_focal_idx : 0;
   }
 
-  const selFocal = document.getElementById("select-focal-beh");
-  if (selFocal) {
-    const zOrder = { high: 0, low: 1, mid: 2 };
-    const sortedBehs = [...behs].sort((a, b) => (zOrder[a.zone] ?? 9) - (zOrder[b.zone] ?? 9) || b.S - a.S);
-    selFocal.innerHTML = sortedBehs
-      .map((b) => {
-        const icon = b.zone === "high" ? "🔴" : b.zone === "low" ? "🟢" : "🟡";
-        return `<option value="${b.behavior_idx}" ${
-          b.behavior_idx === state.focalBehaviorIdx ? "selected" : ""
-        }>${icon} ${b.id} — ${b.short_flow} (TC: ${formatTC(b.TC)})</option>`;
-      })
-      .join("");
-  }
+  renderFocalBehaviorDropdown(behs);
 
   state.netNavMode = true;
   await loadNavigationStep([state.focalBehaviorIdx]);
   renderQuadrantBubbleChart(data);
+}
+
+function renderFocalBehaviorDropdown(behs) {
+  const lbl = document.getElementById("focal-beh-dd-label");
+  const menu = document.getElementById("focal-beh-dd-menu");
+  if (!menu) return;
+  const activeBeh = behs.find((b) => b.behavior_idx === state.focalBehaviorIdx) || behs[0];
+  if (lbl && activeBeh) {
+    lbl.textContent = `${activeBeh.id} · ${formatTC(activeBeh.TC)}`;
+  }
+  const sortedBehs = [...behs].sort((a, b) => b.S - a.S);
+  menu.innerHTML = sortedBehs
+    .map((b) => {
+      const mini = buildMiniUmlPreviewSvg(b, 5, 3);
+      return `<button type="button" class="focal-dd-item ${b.behavior_idx === state.focalBehaviorIdx ? "active" : ""}" data-bidx="${b.behavior_idx}">
+        <span class="beh-id-badge">${b.id}</span>
+        <div class="focal-dd-mini">${mini}</div>
+        <span class="focal-dd-tc">${formatTC(b.TC)}</span>
+      </button>`;
+    })
+    .join("");
+  menu.querySelectorAll(".focal-dd-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      menu.classList.add("hidden");
+      document.getElementById("focal-beh-dd-trigger")?.setAttribute("aria-expanded", "false");
+      setFocalBehavior(Number(btn.dataset.bidx));
+    });
+  });
 }
 
 function updateQuadrantSelectionOnly() {
@@ -2188,9 +2343,8 @@ function updateQuadrantSelectionOnly() {
 
 function setFocalBehavior(bIdx) {
   state.focalBehaviorIdx = bIdx;
-  const selFocal = document.getElementById("select-focal-beh");
-  if (selFocal) selFocal.value = String(bIdx);
   if (state.visualData) {
+    renderFocalBehaviorDropdown(state.visualData.behaviors || []);
     state.netNavMode = true;
     loadNavigationStep([bIdx]);
     if (!updateQuadrantSelectionOnly()) {
@@ -2331,10 +2485,11 @@ function updateNetNavUi() {
       d.global_pe_tc_mean !== null &&
       d.global_pe_tc_mean !== undefined
     ) {
-      const diff = Number(d.current_mean_tc) - Number(d.global_pe_tc_mean);
+      // Same sign convention as TC̄ - TC in lists: positive = faster than log mean (green/blue), negative = slower (red)
+      const diff = Number(d.global_pe_tc_mean) - Number(d.current_mean_tc);
       const sign = diff > 0 ? "+" : "";
       deltaLogEl.textContent = `${sign}${formatTC(diff)}`;
-      deltaLogEl.className = diff > 0 ? "nav-delta-worse" : diff < 0 ? "nav-delta-better" : "nav-delta-neutral";
+      deltaLogEl.className = diff > 0 ? "pos-imp" : diff < 0 ? "neg-imp" : "nav-delta-neutral";
     } else {
       deltaLogEl.textContent = "-";
       deltaLogEl.className = "";
@@ -2401,17 +2556,18 @@ function openNavStepsModal() {
       const isCurrent = idx === steps.length - 1;
       let filterHtml = "";
       let rowAttr = "";
+      let stepCellHtml = `<strong>#${s.step}</strong>`;
       if (s.is_root) {
-        filterHtml = `<strong>${STRINGS.modal_nav_steps_root_label}</strong><div style="font-size:11px;color:#64748b;">${STRINGS.modal_nav_steps_root_desc}</div>`;
+        filterHtml = `<strong>${STRINGS.modal_nav_steps_root_label}</strong>`;
       } else {
         cumLabels.push(s.behavior_id);
+        stepCellHtml = `<div class="nav-step-cell-wrap"><strong>#${s.step}</strong><span class="nav-step-action-pill">+${s.behavior_id}</span></div>`;
         const beh = findBehaviorByIdx(s.behavior_idx);
-        const miniSvg = beh && beh.dag ? `<div class="nav-step-mini-uml">${buildMiniUmlPreviewSvg(beh)}</div>` : "";
+        const miniSvg = beh && beh.dag ? `<div class="nav-step-mini-uml">${buildMiniUmlPreviewSvg(beh, 5, 3)}</div>` : "";
         filterHtml = `
           <div class="nav-step-filter-cell">
             <div class="nav-step-filter-text">
               <strong>${cumLabels.join(" ∧ ")}</strong>
-              <div style="font-size:11px;color:#64748b;">+${s.behavior_id}: ${s.short_flow}</div>
             </div>
             ${miniSvg}
           </div>`;
@@ -2420,17 +2576,16 @@ function openNavStepsModal() {
 
       let deltaHtml = `<span class="nav-delta-neutral">—</span>`;
       if (!s.is_root && s.tc_delta !== null && s.tc_delta !== undefined) {
-        const sign = s.tc_delta > 0 ? "+" : "";
         const pctSign = s.tc_delta_pct > 0 ? "+" : "";
         const cls = s.tc_delta > 0 ? "nav-delta-worse" : s.tc_delta < 0 ? "nav-delta-better" : "nav-delta-neutral";
         const arrow = s.tc_delta > 0 ? "▲" : s.tc_delta < 0 ? "▼" : "•";
         const pctStr = s.tc_delta_pct !== null && s.tc_delta_pct !== undefined ? ` (${pctSign}${s.tc_delta_pct}%)` : "";
-        deltaHtml = `<span class="${cls}">${arrow} ${sign}${formatTC(s.tc_delta)}${pctStr}</span>`;
+        deltaHtml = `<span class="${cls}">${arrow} ${formatTCDeltaInRefUnit(s.tc_delta, s.mean_tc)}${pctStr}</span>`;
       }
 
       return `
         <tr class="${isCurrent ? "nav-step-current" : ""}"${rowAttr}>
-          <td><strong>#${s.step}</strong></td>
+          <td>${stepCellHtml}</td>
           <td>${filterHtml}</td>
           <td><strong>${s.pe_count}</strong> <span style="color:#64748b;font-size:11px;">(${s.pe_pct}%)</span></td>
           <td><strong>${formatTC(s.mean_tc)}</strong></td>
@@ -2979,25 +3134,53 @@ function renderQuadrantBubbleChart(data) {
       c.stroke();
 
       c.font = "bold 11.5px Inter, sans-serif";
+      const stripParens = (txt) => String(txt || "").replace(/\s*\([^)]*\)\s*/g, "").trim();
       if (activeQ === "all" || activeQ === "fast_pillar") {
         c.fillStyle = "#15803d";
         c.textAlign = "left";
-        c.fillText(S("page3_canvas_q_fast_pillars", "🚀 PILASTRI VELOCI (Frequenti & Rapidi)"), chartArea.left + 10, chartArea.top + 18);
+        c.fillText(stripParens(S("page3_canvas_q_fast_pillars", "🚀 PILASTRI VELOCI")), chartArea.left + 10, chartArea.top + 18);
       }
       if (activeQ === "all" || activeQ === "critical_bottleneck") {
         c.fillStyle = "#b91c1c";
         c.textAlign = "right";
-        c.fillText(S("page3_canvas_q_critical_bottlenecks", "🚨 COLLI DI BOTTIGLIA CRITICI (Frequenti & Lenti)"), chartArea.right - 10, chartArea.top + 18);
+        c.fillText(stripParens(S("page3_canvas_q_critical_bottlenecks", "🚨 COLLI DI BOTTIGLIA CRITICI")), chartArea.right - 10, chartArea.top + 18);
       }
       if (activeQ === "all" || activeQ === "fast_niche") {
         c.fillStyle = "#0369a1";
         c.textAlign = "left";
-        c.fillText(S("page3_canvas_q_fast_niche", "💡 RAPIDI RARI (Nicchia)"), chartArea.left + 10, chartArea.bottom - 10);
+        c.fillText(stripParens(S("page3_canvas_q_fast_niche", "💡 RAPIDI RARI")), chartArea.left + 10, chartArea.bottom - 10);
       }
       if (activeQ === "all" || activeQ === "rare_anomaly") {
         c.fillStyle = "#a16207";
         c.textAlign = "right";
-        c.fillText(S("page3_canvas_q_slow_anomalies", "⚠️ ANOMALIE LENTE (Rari & Lenti)"), chartArea.right - 10, chartArea.bottom - 10);
+        c.fillText(stripParens(S("page3_canvas_q_slow_anomalies", "⚠️ ANOMALIE LENTE")), chartArea.right - 10, chartArea.bottom - 10);
+      }
+
+      // Draw bold mean TC and mean Support pill labels directly on the X and Y axes
+      c.font = "bold 10.5px Inter, sans-serif";
+      if (meanTC >= scales.x.min && meanTC <= scales.x.max) {
+        const lblX = `μ ${formatTC(meanTC)}`;
+        const tw = c.measureText(lblX).width + 10;
+        const bx = Math.max(chartArea.left, Math.min(chartArea.right - tw, xMid - tw / 2));
+        const by = chartArea.bottom + 2;
+        c.fillStyle = "#0f172a";
+        c.fillRect(bx, by, tw, 17);
+        c.fillStyle = "#ffffff";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(lblX, bx + tw / 2, by + 8.5);
+      }
+      if (meanS >= scales.y.min && meanS <= scales.y.max) {
+        const lblY = `μ ${Math.round(meanS)}`;
+        const tw = c.measureText(lblY).width + 10;
+        const bx = Math.max(2, chartArea.left - tw - 4);
+        const by = Math.max(chartArea.top, Math.min(chartArea.bottom - 17, yMid - 8.5));
+        c.fillStyle = "#0f172a";
+        c.fillRect(bx, by, tw, 17);
+        c.fillStyle = "#ffffff";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(lblY, bx + tw / 2, by + 8.5);
       }
 
       c.restore();
@@ -3220,29 +3403,56 @@ function renderQuadrantBubbleChart(data) {
 // ============================================================================
 // UI EVENTS & TAB SWITCHING
 // ============================================================================
-function switchTab(tabId, recordHistory = true) {
-  state.activeTab = tabId;
-  document.querySelectorAll(".main-tab-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === tabId);
+function switchDashboardView(viewId, recordHistory = true) {
+  state.activeDashboardView = viewId;
+  document.querySelectorAll(".dash-subnav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.subview === viewId);
   });
-  ["tab-behaviors", "tab-visual", "tab-strategic"].forEach((id) => {
-    document.getElementById(id)?.classList.toggle("hidden", id !== tabId);
+  DASHBOARD_VIEWS.forEach((v) => {
+    document.getElementById(v.id)?.classList.toggle("hidden", v.id !== viewId);
   });
 
-  if (tabId === "tab-visual" || tabId === "tab-strategic") {
+  if (viewId === "tab-visual" || viewId === "tab-strategic") {
     if (!state.visualData) {
       loadVisualBehaviorAnalysis();
     } else {
       setTimeout(() => {
-        if (tabId === "tab-visual" && state.netCy) {
+        if (viewId === "tab-visual" && state.netCy) {
           state.netCy.resize();
           state.netCy.fit(undefined, 28);
         }
-        if (tabId === "tab-strategic" && state.quadrantChart) {
+        if (viewId === "tab-strategic" && state.quadrantChart) {
           state.quadrantChart.resize();
         }
       }, 50);
     }
+  } else if (viewId === "tab-hierarchy") {
+    loadInclusionHierarchy();
+  } else if (viewId === "tab-cross-config") {
+    loadCrossConfigAnalysis(true);
+  }
+
+  if (recordHistory) {
+    pushAppHistory();
+  }
+}
+
+function switchTab(tabId, recordHistory = true) {
+  // Support direct navigation to subviews (e.g. from browser history)
+  if (DASHBOARD_VIEWS.some((v) => v.id === tabId)) {
+    state.activeDashboardView = tabId;
+    tabId = "tab-dashboard";
+  }
+  state.activeTab = tabId;
+  document.querySelectorAll(".main-tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabId);
+  });
+  ["tab-behaviors", "tab-dashboard"].forEach((id) => {
+    document.getElementById(id)?.classList.toggle("hidden", id !== tabId);
+  });
+
+  if (tabId === "tab-dashboard") {
+    switchDashboardView(state.activeDashboardView || "tab-visual", false);
   } else if (tabId === "tab-behaviors") {
     setTimeout(() => {
       if (state.behDistChart) state.behDistChart.resize();
@@ -3259,17 +3469,41 @@ function bindEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab, true));
   });
 
+  // Header Settings popover toggle
+  const settingsBtn = document.getElementById("btn-toggle-settings");
+  const settingsPop = document.getElementById("settings-popover");
+  const closeSettings = () => {
+    settingsPop?.classList.add("hidden");
+    settingsBtn?.setAttribute("aria-expanded", "false");
+  };
+  settingsBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = settingsPop?.classList.contains("hidden");
+    settingsPop?.classList.toggle("hidden", !isHidden);
+    settingsBtn.setAttribute("aria-expanded", String(Boolean(isHidden)));
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#settings-menu-wrap")) closeSettings();
+  });
+
   document.getElementById("select-unit-fmt").addEventListener("change", (e) => {
     state.unitFmt = e.target.value;
     refreshAll(false);
   });
 
-  // Abstraction Tree Modal triggers
-  document.getElementById("btn-open-abstraction-modal")?.addEventListener("click", openAbstractionModal);
-  document.getElementById("topbar-cfg-chips")?.addEventListener("click", openAbstractionModal);
+  // Unified Abstraction Tree Modal trigger
+  document.getElementById("btn-open-abstraction-modal")?.addEventListener("click", () => {
+    state.absDropdownOpen = false;
+    openAbstractionModal();
+  });
   document.getElementById("insp-cfg-hover-wrap")?.addEventListener("mouseenter", () => {
     const popEl = document.getElementById("insp-cfg-tree-popover");
     if (popEl) requestAnimationFrame(() => drawAbstractionDagArrows(popEl));
+  });
+  document.getElementById("insp-cfg-pill")?.addEventListener("click", () => {
+    closeBehaviorPopup(false);
+    state.absDropdownOpen = false;
+    openAbstractionModal();
   });
   document.getElementById("btn-close-abstraction-modal")?.addEventListener("click", closeAbstractionModal);
   document.getElementById("abstraction-modal")?.addEventListener("click", (e) => {
@@ -3345,16 +3579,13 @@ function bindEvents() {
   });
 
   // Single Behavior pop-up modal controls
-  document.getElementById("btn-fit-dag").addEventListener("click", () => {
-    if (state.inspCy) state.inspCy.fit(undefined, 24);
-  });
-  document.getElementById("btn-close-beh-popup").addEventListener("click", () => closeBehaviorPopup(true));
-  document.getElementById("behavior-popup-modal").addEventListener("click", (e) => {
+  document.getElementById("btn-close-beh-popup")?.addEventListener("click", () => closeBehaviorPopup(true));
+  document.getElementById("behavior-popup-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "behavior-popup-modal") closeBehaviorPopup(true);
   });
 
   // Comparison modal controls
-  document.getElementById("btn-open-compare").addEventListener("click", () => runBehaviorComparison());
+  document.getElementById("btn-open-compare")?.addEventListener("click", () => runBehaviorComparison());
   document.getElementById("btn-close-compare-modal")?.addEventListener("click", closeCompareModal);
   document.getElementById("compare-popup-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "compare-popup-modal") closeCompareModal();
@@ -3478,7 +3709,11 @@ function bindEvents() {
 
   // Loader Modal
   const modal = document.getElementById("loader-modal");
-  document.getElementById("btn-open-loader").addEventListener("click", () => modal.classList.remove("hidden"));
+  document.getElementById("btn-open-loader")?.addEventListener("click", () => {
+    document.getElementById("settings-popover")?.classList.add("hidden");
+    document.getElementById("btn-toggle-settings")?.setAttribute("aria-expanded", "false");
+    modal.classList.remove("hidden");
+  });
   document.getElementById("btn-close-modal").addEventListener("click", () => modal.classList.add("hidden"));
 
   document.getElementById("btn-load-folder").addEventListener("click", async () => {
@@ -3520,6 +3755,320 @@ function bindEvents() {
       modal.classList.add("hidden");
     }
   });
+
+  // Focal behavior custom dropdown toggle
+  const focalTrig = document.getElementById("focal-beh-dd-trigger");
+  const focalMenu = document.getElementById("focal-beh-dd-menu");
+  focalTrig?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = focalMenu?.classList.contains("hidden");
+    focalMenu?.classList.toggle("hidden", !isHidden);
+    focalTrig.setAttribute("aria-expanded", String(Boolean(isHidden)));
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#focal-beh-dropdown-wrap")) {
+      focalMenu?.classList.add("hidden");
+      focalTrig?.setAttribute("aria-expanded", "false");
+    }
+  });
+
+  // Hierarchy controls
+  document.getElementById("hier-min-support")?.addEventListener("change", () => loadInclusionHierarchy());
+  document.getElementById("hier-rel-filter")?.addEventListener("change", () => loadInclusionHierarchy());
+  document.getElementById("hier-search-id")?.addEventListener("input", () => renderInclusionHierarchy());
+  document.getElementById("hier-clear-focus")?.addEventListener("click", () => {
+    state.hierFocusNodeId = null;
+    const inp = document.getElementById("hier-search-id");
+    if (inp) inp.value = "";
+    renderInclusionHierarchy();
+  });
+
+  // Cross-config controls
+  document.getElementById("cross-beh-select")?.addEventListener("change", (e) => {
+    state.crossBehIdx = Number(e.target.value);
+    loadCrossConfigAnalysis(true);
+  });
+  document.getElementById("btn-cross-show-more")?.addEventListener("click", () => {
+    loadCrossConfigAnalysis(false);
+  });
+}
+
+// ============================================================================
+// DASHBOARD SUBVIEW 3: GERARCHIA DI INCLUSIONE (HASSE DIAGRAM)
+// ============================================================================
+async function loadInclusionHierarchy() {
+  const minSup = Number(document.getElementById("hier-min-support")?.value || 0);
+  const relFilter = document.getElementById("hier-rel-filter")?.value || "all";
+  const res = await fetch(
+    `/api/inclusion-hierarchy?cfg_idx=${state.cfgIdx}&min_support=${minSup}&relation_filter=${relFilter}`
+  );
+  const data = await res.json();
+  if (data.status !== "ok") return;
+  state.hierarchyData = data;
+  state.hierFocusNodeId = null;
+  renderInclusionHierarchy();
+}
+
+function renderInclusionHierarchy() {
+  const data = state.hierarchyData;
+  const container = document.getElementById("hierarchy-cy");
+  const emptyEl = document.getElementById("hierarchy-empty-msg");
+  const statsEl = document.getElementById("hier-stats-badge");
+  const clearBtn = document.getElementById("hier-clear-focus");
+  if (!container || !data) return;
+
+  if (state.hierCy) {
+    state.hierCy.destroy();
+    state.hierCy = null;
+  }
+
+  const st = data.stats || {};
+  if (statsEl) {
+    statsEl.textContent = `Nodi: ${st.total_nodes || 0} · Strutturali: ${st.structural || 0} · Empiriche: ${st.empirical || 0} · Gruppi equivalenti: ${st.equivalent_groups || 0}`;
+  }
+
+  let nodes = data.nodes || [];
+  let edges = data.edges || [];
+
+  // Optional search / subtree focus (show matching node + all its ancestors & descendants)
+  const searchQ = (document.getElementById("hier-search-id")?.value || "").trim().toUpperCase();
+  let focusId = state.hierFocusNodeId;
+  if (!focusId && searchQ) {
+    const found = nodes.find((n) => n.member_ids.some((id) => id.toUpperCase() === searchQ) || n.label.toUpperCase().includes(searchQ));
+    if (found) focusId = found.id;
+  }
+
+  if (clearBtn) {
+    clearBtn.style.display = focusId ? "inline-flex" : "none";
+  }
+
+  if (focusId) {
+    const keep = new Set([focusId]);
+    const outAdj = new Map();
+    const inAdj = new Map();
+    edges.forEach((e) => {
+      if (!outAdj.has(e.source)) outAdj.set(e.source, []);
+      if (!inAdj.has(e.target)) inAdj.set(e.target, []);
+      outAdj.get(e.source).push(e.target);
+      inAdj.get(e.target).push(e.source);
+    });
+    const walk = (adj) => {
+      const q = [focusId];
+      while (q.length) {
+        const u = q.shift();
+        (adj.get(u) || []).forEach((v) => {
+          if (!keep.has(v)) {
+            keep.add(v);
+            q.push(v);
+          }
+        });
+      }
+    };
+    walk(outAdj);
+    walk(inAdj);
+    nodes = nodes.filter((n) => keep.has(n.id));
+    edges = edges.filter((e) => keep.has(e.source) && keep.has(e.target));
+  }
+
+  if (!nodes.length) {
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+  emptyEl?.classList.add("hidden");
+
+  const elements = [];
+  nodes.forEach((n) => {
+    elements.push({
+      data: {
+        id: n.id,
+        label: `${n.label}\n${n.S} PE (${n.support_pct}%)`,
+        rep_idx: n.rep_idx,
+        is_equiv: Boolean(n.is_equivalent_group),
+        is_focus: n.id === focusId,
+      },
+    });
+  });
+  edges.forEach((e) => {
+    elements.push({
+      data: {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        source_idx: e.source_idx,
+        target_idx: e.target_idx,
+        relation_type: e.relation_type,
+        label: `${e.share_pct}%`,
+      },
+    });
+  });
+
+  const cy = cytoscape({
+    container,
+    elements,
+    userZoomingEnabled: true,
+    userPanningEnabled: true,
+    minZoom: 0.25,
+    maxZoom: 2.2,
+    style: [
+      {
+        selector: "node",
+        style: {
+          shape: "round-rectangle",
+          width: "label",
+          height: "label",
+          padding: "10px",
+          label: "data(label)",
+          "text-wrap": "wrap",
+          "text-valign": "center",
+          "text-halign": "center",
+          "font-size": "11px",
+          "font-weight": "700",
+          color: "#0f172a",
+          "background-color": (ele) => (ele.data("is_equiv") ? "#f3e8ff" : "#ffffff"),
+          "border-width": (ele) => (ele.data("is_focus") ? 3.2 : ele.data("is_equiv") ? 2.4 : 1.8),
+          "border-color": (ele) => (ele.data("is_focus") ? "#1d4ed8" : ele.data("is_equiv") ? "#7c3aed" : "#64748b"),
+        },
+      },
+      {
+        selector: "edge[relation_type='structural']",
+        style: {
+          "curve-style": "bezier",
+          "target-arrow-shape": "triangle",
+          width: 2.8,
+          "line-style": "solid",
+          "line-color": "#2563eb",
+          "target-arrow-color": "#2563eb",
+          label: "data(label)",
+          "font-size": "9.5px",
+          "font-weight": "700",
+          color: "#1e3a8a",
+          "text-background-color": "#ffffff",
+          "text-background-opacity": 0.9,
+          "text-background-padding": "2px",
+        },
+      },
+      {
+        selector: "edge[relation_type='empirical']",
+        style: {
+          "curve-style": "bezier",
+          "target-arrow-shape": "triangle",
+          width: 2.0,
+          "line-style": "dashed",
+          "line-dash-pattern": [6, 4],
+          "line-color": "#ea580c",
+          "target-arrow-color": "#ea580c",
+          label: "data(label)",
+          "font-size": "9.5px",
+          "font-weight": "700",
+          color: "#9a3412",
+          "text-background-color": "#ffffff",
+          "text-background-opacity": 0.9,
+          "text-background-padding": "2px",
+        },
+      },
+    ],
+    layout: {
+      name: "dagre",
+      rankDir: "BT",
+      nodeSep: 34,
+      rankSep: 64,
+      padding: 24,
+    },
+  });
+
+  cy.on("tap", "node", (evt) => {
+    const repIdx = Number(evt.target.data("rep_idx"));
+    if (!Number.isNaN(repIdx)) openBehaviorPopup(repIdx, true);
+  });
+  cy.on("cxttap", "node", (evt) => {
+    state.hierFocusNodeId = evt.target.id();
+    renderInclusionHierarchy();
+  });
+  cy.on("tap", "edge", (evt) => {
+    const a = Number(evt.target.data("source_idx"));
+    const b = Number(evt.target.data("target_idx"));
+    if (!Number.isNaN(a) && !Number.isNaN(b)) {
+      runBehaviorComparison([a, b]);
+    }
+  });
+
+  cy.fit(undefined, 24);
+  attachZoomToolbar(container.parentElement || container, cy);
+  state.hierCy = cy;
+}
+
+// ============================================================================
+// DASHBOARD SUBVIEW 4: ANALISI TRA LE CONFIGURAZIONI
+// ============================================================================
+async function loadCrossConfigAnalysis(reset = true) {
+  const sel = document.getElementById("cross-beh-select");
+  const tbody = document.getElementById("cross-config-tbody");
+  const moreWrap = document.getElementById("cross-config-more-wrap");
+  if (!tbody) return;
+
+  const behs = (state.behDistData && state.behDistData.behaviors) || [];
+  if (sel && (reset || !sel.options.length)) {
+    const currIdx =
+      state.crossBehIdx !== undefined && behs.some((b) => b.behavior_idx === state.crossBehIdx)
+        ? state.crossBehIdx
+        : behs[0]?.behavior_idx ?? 0;
+    state.crossBehIdx = currIdx;
+    sel.innerHTML = behs
+      .map((b) => `<option value="${b.behavior_idx}" ${b.behavior_idx === currIdx ? "selected" : ""}>${b.id} (${b.S} PE)</option>`)
+      .join("");
+  }
+
+  if (reset) {
+    state.crossOffset = 0;
+    state.crossRows = [];
+  }
+
+  const limit = 25;
+  const res = await fetch(
+    `/api/cross-config-analysis?cfg_idx=${state.cfgIdx}&behavior_idx=${state.crossBehIdx || 0}&limit=${limit}&offset=${state.crossOffset || 0}`
+  );
+  const data = await res.json();
+  if (data.status !== "ok") return;
+
+  state.crossRows = [...(state.crossRows || []), ...(data.rows || [])];
+  state.crossOffset = state.crossRows.length;
+
+  if (!state.crossRows.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">${S("dash_cross_empty", "Nessun behavior correlato trovato nelle altre configurazioni.")}</td></tr>`;
+    moreWrap?.classList.add("hidden");
+    return;
+  }
+
+  tbody.innerHTML = state.crossRows
+    .map((r) => {
+      const mini = buildMiniUmlPreviewSvg({ behavior_idx: r.other_behavior_idx, dag: r.dag }, 5, 2);
+      return `<tr>
+        <td><strong>γ #${r.other_cfg_idx}</strong> <code class="abs-tuple-code">(${r.other_cfg_tuple.join(",")})</code></td>
+        <td>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="beh-id-badge">${r.other_behavior_id}</span>
+            ${mini}
+            <span class="muted-text" style="font-size:11px;">(${r.other_S} PE · ${r.shared_pe} condivise)</span>
+          </div>
+        </td>
+        <td style="font-weight:800;font-variant-numeric:tabular-nums;">${r.jaccard_pct}%</td>
+        <td><span class="cross-rel-badge ${r.relation}">${escapeXml(r.relation_label)}</span></td>
+        <td style="text-align:right;">
+          <button type="button" class="btn btn-xs btn-primary btn-cross-cmp" data-other-cfg="${r.other_cfg_idx}" data-other-beh="${r.other_behavior_idx}">Confronta</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  tbody.querySelectorAll(".btn-cross-cmp").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const oCfg = Number(btn.dataset.otherCfg);
+      const oBeh = Number(btn.dataset.otherBeh);
+      runBehaviorComparison([state.crossBehIdx || 0, oBeh], oCfg);
+    });
+  });
+
+  moreWrap?.classList.toggle("hidden", !data.has_more);
 }
 
 document.addEventListener("DOMContentLoaded", initApp);
