@@ -571,46 +571,7 @@ function drawAbstractionDagArrows(rootEl) {
         if (!vBox) return;
         const x2 = vBox.left - 2;
         const y2 = vBox.cy;
-        const span = Math.max(1, x2 - x1);
-
-        const obstacles = nodeBoxes.filter((b) => {
-          if (b.lv === String(uStr) || b.lv === String(v)) return false;
-          if (b.right + 4 <= x1 || b.left - 4 >= x2) return false;
-          const t1 = Math.max(0, (b.left - 4 - x1) / span);
-          const t2 = Math.min(1, (b.right + 4 - x1) / span);
-          const segY1 = y1 + (y2 - y1) * t1;
-          const segY2 = y1 + (y2 - y1) * t2;
-          const segMin = Math.min(segY1, segY2);
-          const segMax = Math.max(segY1, segY2);
-          return segMax >= b.top - 6 && segMin <= b.bottom + 6;
-        });
-
-        if (obstacles.length > 0) {
-          const minTop = Math.min(...obstacles.map((o) => o.top));
-          const maxBottom = Math.max(...obstacles.map((o) => o.bottom));
-          const avgObsCy = obstacles.reduce((s, o) => s + o.cy, 0) / obstacles.length;
-          const laneOffset = (bypassCount++) * 6;
-          let yBypass = (y1 + y2) / 2 >= avgObsCy
-            ? maxBottom + 14 + laneOffset
-            : minTop - 14 - laneOffset;
-          if (yBypass < 6) {
-            yBypass = maxBottom + 14 + laneOffset;
-          }
-          if (yBypass + 8 > maxH) {
-            maxH = Math.ceil(yBypass + 8);
-          }
-          const xStart = x1 + 10;
-          const xEnd = x2 - 12;
-          const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} `
-            + `L ${xStart.toFixed(1)} ${y1.toFixed(1)} `
-            + `L ${xStart.toFixed(1)} ${yBypass.toFixed(1)} `
-            + `L ${xEnd.toFixed(1)} ${yBypass.toFixed(1)} `
-            + `L ${xEnd.toFixed(1)} ${y2.toFixed(1)} `
-            + `L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-          paths += `<path d="${d}" fill="none" stroke="${pal.border}" stroke-opacity="0.82" stroke-width="1.9" stroke-linejoin="miter" marker-end="url(#${markerId})"/>`;
-        } else {
-          paths += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${pal.border}" stroke-opacity="0.82" stroke-width="1.9" marker-end="url(#${markerId})"/>`;
-        }
+        paths += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${pal.border}" stroke-opacity="0.86" stroke-width="1.9" marker-end="url(#${markerId})"/>`;
       });
     });
 

@@ -1594,16 +1594,17 @@ body {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: flex-start;
   gap: 46px;
   width: max-content;
 }
 .dag-depth-col {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: flex-start;
-  gap: 22px;
+  gap: 34px;
 }
 .tree-arrow {
   color: #94a3b8;
