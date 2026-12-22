@@ -349,7 +349,18 @@ STRINGS: Dict[str, str] = {
     "modal_cmp_structural_none": "Nessuna relazione strutturale",
     "modal_beh_inclusions_empty": "Nessuna relazione di inclusione",
     "dash_hierarchy_empty": "Nessuna relazione di inclusione trovata nella configurazione attiva.",
-    "dash_hierarchy_tooltip": "Vista focalizzata a clessidra delle implicazioni esatte al 100% (A ⇒ B: ogni PE con A contiene anche B). Sopra appaiono i sovra-behavior più generali, sotto i sotto-behavior più specifici. Clicca un nodo per spostare il focus, clicca il nodo centrale (o il pulsante Dettaglio) per il dettaglio, oppure clicca una freccia per aprire il Confronto 2×2.",
+    "dash_hierarchy_tooltip": (
+        "<strong>Gerarchia di inclusione (Vista Clessidra)</strong><br>"
+        "Mostra le implicazioni esatte al 100% (<em>A &rArr; B</em>: ogni PE con A contiene anche B) "
+        "con riduzione transitiva, focalizzate su un behavior alla volta.<br>"
+        "&bull; <strong>Sopra:</strong> sovra-behavior pi&ugrave; generali (in cui il nodo &egrave; contenuto).<br>"
+        "&bull; <strong>Al centro:</strong> behavior selezionato (sceglilo dalla sidebar <em>Radici / Famiglie</em> o <em>Tutti</em>).<br>"
+        "&bull; <strong>Sotto:</strong> sotto-behavior pi&ugrave; specifici (contenuti nel nodo).<br>"
+        "&bull; <strong>Frecce:</strong> blu continua = inclusione <em>strutturale</em> (sottografo); arancione tratteggiata = <em>solo empirica</em>. "
+        "La % indica la quota di PE del nodo superiore coperta dal nodo inferiore.<br>"
+        "&bull; <strong>Interazioni:</strong> clicca un nodo per centrarlo, il nodo centrale (o <em>Dettaglio</em>) per ispezionarlo, "
+        "una freccia per il <em>Confronto 2&times;2</em>; usa <em>Diretti / Catena completa</em> per cambiare profondit&agrave;."
+    ),
     "dash_hierarchy_tab_roots": "Radici / Famiglie",
     "dash_hierarchy_tab_all": "Tutti i Behavior",
     "dash_hierarchy_depth_1": "Diretti (1 livello)",
