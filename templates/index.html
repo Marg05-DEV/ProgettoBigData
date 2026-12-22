@@ -485,9 +485,16 @@
               </span>
             </div>
             <div class="header-actions">
-              <label class="hier-ctrl-lbl">Behavior di partenza:
-                <select id="cross-beh-select" class="input-sm" style="min-width:130px;font-weight:700;"></select>
-              </label>
+              <span class="hier-ctrl-lbl">Behavior di partenza:</span>
+              <div class="focal-dd-wrap cross-dd-wrap" id="cross-beh-dropdown-wrap">
+                <button type="button" class="focal-dd-trigger cross-dd-trigger" id="cross-beh-dd-trigger" aria-expanded="false" aria-haspopup="listbox">
+                  <span class="beh-id-badge" id="cross-beh-dd-id">B1</span>
+                  <div class="cross-dd-trigger-mini" id="cross-beh-dd-mini"></div>
+                  <span class="cross-dd-sup" id="cross-beh-dd-sup">0 PE</span>
+                  <span class="abs-caret">▼</span>
+                </button>
+                <div class="focal-dd-menu cross-dd-menu hidden" id="cross-beh-dd-menu" role="listbox"></div>
+              </div>
             </div>
           </div>
           <div class="cross-table-wrap">
@@ -534,6 +541,7 @@
             <div class="cfg-tree-popover" id="insp-cfg-tree-popover"></div>
           </span>
           <div id="insp-cfg-object-chips" class="insp-cfg-chips insp-cfg-chips-inline"></div>
+          <div id="insp-equiv-links" class="insp-equiv-links hidden"></div>
         </div>
         <button class="btn-close" id="btn-close-beh-popup" title="{{ s.modal_beh_btn_close_tooltip }}">✕</button>
       </div>

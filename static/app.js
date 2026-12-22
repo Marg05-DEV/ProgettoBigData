@@ -1408,19 +1408,33 @@ function buildMiniUmlPreviewSvg(b, maxCols = 6, maxRows = 3) {
   `;
 }
 
-function positionUmlHoverCard(card, targetEl) {
+function positionUmlHoverCard(card, targetEl, preferSide = "auto", anchorYEl = null) {
   const rect = targetEl.getBoundingClientRect();
+  const yRect = (anchorYEl || targetEl).getBoundingClientRect();
   const cardW = card.offsetWidth || 560;
   const cardH = card.offsetHeight || 280;
   const margin = 12;
 
-  let left = rect.left;
-  if (left + cardW > window.innerWidth - margin) {
-    left = Math.max(margin, window.innerWidth - cardW - margin);
-  }
-  let top = rect.bottom + 8;
-  if (top + cardH > window.innerHeight - margin) {
-    top = Math.max(margin, rect.top - cardH - 8);
+  let left;
+  let top;
+  if (preferSide === "left") {
+    left = rect.left - cardW - 10;
+    if (left < margin) {
+      // Fallback to right of element if left doesn't fit
+      const rightPos = rect.right + 10;
+      left = rightPos + cardW <= window.innerWidth - margin ? rightPos : Math.max(margin, window.innerWidth - cardW - margin);
+    }
+    top = yRect.top + yRect.height / 2 - cardH / 2;
+    top = Math.max(margin, Math.min(window.innerHeight - cardH - margin, top));
+  } else {
+    left = rect.left;
+    if (left + cardW > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - cardW - margin);
+    }
+    top = rect.bottom + 8;
+    if (top + cardH > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - cardH - 8);
+    }
   }
   card.style.left = `${Math.round(left)}px`;
   card.style.top = `${Math.round(top)}px`;
@@ -1436,7 +1450,7 @@ function findBehaviorByIdx(bIdx) {
   return fromDist || fromVis || null;
 }
 
-function showBehUmlHoverCard(b, targetEl) {
+function showBehUmlHoverCard(b, targetEl, preferSide = "auto", anchorYEl = null) {
   const card = document.getElementById("beh-uml-hover-card");
   const cyEl = document.getElementById("hover-uml-cy");
   if (!card || !cyEl || !b || !b.dag) return;
@@ -1446,7 +1460,7 @@ function showBehUmlHoverCard(b, targetEl) {
   if (flowEl) flowEl.textContent = "";
 
   card.classList.remove("hidden");
-  positionUmlHoverCard(card, targetEl);
+  positionUmlHoverCard(card, targetEl, preferSide, anchorYEl);
 
   if (state.hoverUmlCy) {
     state.hoverUmlCy.destroy();
@@ -1752,10 +1766,33 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
 
   // Render exact 100% subset / superset inclusion relations in 2 side-by-side columns
   const incBox = document.getElementById("insp-inclusions-box");
+  const equivEl = document.getElementById("insp-equiv-links");
+  const inc = data.inclusions || {};
+  const incIn = inc.included_in || [];
+  const contains = inc.contains || [];
+  const equivOthers = incIn.filter((x) => x.is_equivalent);
+
+  if (equivEl) {
+    if (equivOthers.length) {
+      equivEl.innerHTML = `<span class="insp-equiv-lbl">Equivalente (⇔):</span>${equivOthers
+        .map(
+          (x) =>
+            `<button type="button" class="insp-equiv-btn" data-bidx="${x.behavior_idx}" title="Passa al dettaglio di ${escapeXml(x.id)}">${escapeXml(x.id)}</button>`
+        )
+        .join("")}`;
+      equivEl.classList.remove("hidden");
+      equivEl.querySelectorAll(".insp-equiv-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          openBehaviorPopup(Number(btn.dataset.bidx), true);
+        });
+      });
+    } else {
+      equivEl.innerHTML = "";
+      equivEl.classList.add("hidden");
+    }
+  }
+
   if (incBox) {
-    const inc = data.inclusions || {};
-    const incIn = inc.included_in || [];
-    const contains = inc.contains || [];
     const currId = data.id;
     const renderColList = (list, isSup) => {
       if (!list.length) {
@@ -1765,8 +1802,9 @@ async function openBehaviorPopup(behaviorIdx, recordHistory = true) {
         .map((x) => {
           const denom = isSup ? x.S : data.global_stats.S;
           const pctVal = isSup ? x.share_of_other_pct : x.share_of_curr_pct;
+          const eqTag = x.is_equivalent ? `<span class="inc-eq-badge" title="Equivalente (stesse PE)">⇔</span>` : "";
           return `<div class="inc-chip-row">
-            <button type="button" class="inc-chip-id" data-bidx="${x.behavior_idx}" title="Apri dettaglio ${x.id}"><strong>${x.id}</strong></button>
+            <button type="button" class="inc-chip-id" data-bidx="${x.behavior_idx}" title="Apri dettaglio ${x.id}"><strong>${x.id}</strong>${eqTag}</button>
             <span class="inc-chip-stats">${x.inter}/${denom} PE · <strong>${pctVal}%</strong></span>
             <button type="button" class="btn btn-xs inc-pill-cmp" data-bidx="${x.behavior_idx}" title="Confronta ${currId} e ${x.id}">Confronta</button>
           </div>`;
@@ -3765,10 +3803,41 @@ function bindEvents() {
   });
   bindHierPanZoom();
 
-  // Cross-config controls
-  document.getElementById("cross-beh-select")?.addEventListener("change", (e) => {
-    state.crossBehIdx = Number(e.target.value);
-    loadCrossConfigAnalysis(true);
+  // Cross-config rich dropdown controls (Modifica 2)
+  const crossTrig = document.getElementById("cross-beh-dd-trigger");
+  const crossMenu = document.getElementById("cross-beh-dd-menu");
+  crossTrig?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = crossMenu?.classList.contains("hidden");
+    crossMenu?.classList.toggle("hidden", !isHidden);
+    crossTrig.setAttribute("aria-expanded", String(Boolean(isHidden)));
+    hideBehUmlHoverCard();
+  });
+  crossTrig?.addEventListener("mouseenter", () => {
+    if (!crossMenu?.classList.contains("hidden")) return;
+    const b = findBehaviorByIdx(state.crossBehIdx);
+    if (b) showBehUmlHoverCard(b, crossTrig, "left", crossTrig);
+  });
+  crossTrig?.addEventListener("mouseleave", () => {
+    hideBehUmlHoverCard();
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#cross-beh-dropdown-wrap")) {
+      if (crossMenu && !crossMenu.classList.contains("hidden")) {
+        crossMenu.classList.add("hidden");
+        crossTrig?.setAttribute("aria-expanded", "false");
+        hideBehUmlHoverCard();
+      }
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (crossMenu && !crossMenu.classList.contains("hidden")) {
+        crossMenu.classList.add("hidden");
+        crossTrig?.setAttribute("aria-expanded", "false");
+        hideBehUmlHoverCard();
+      }
+    }
   });
   document.getElementById("btn-cross-show-more")?.addEventListener("click", () => {
     loadCrossConfigAnalysis(false);
@@ -3862,6 +3931,17 @@ function countHierDescendants(startId, children) {
   return seen.size;
 }
 
+function getHierActiveMember(node) {
+  const members =
+    node && node.members && node.members.length
+      ? node.members
+      : [{ idx: node.rep_idx, id: node.label, TC: node.TC, dag: node.dag }];
+  if (!state.hierActiveMemberByGroup) state.hierActiveMemberByGroup = {};
+  const savedIdx = state.hierActiveMemberByGroup[node.id];
+  const found = members.find((m) => m.idx === savedIdx);
+  return found || members[0];
+}
+
 async function loadInclusionHierarchy() {
   const minSup = Number(document.getElementById("hier-min-support")?.value || 0);
   const relFilter = document.getElementById("hier-rel-filter")?.value || "all";
@@ -3872,6 +3952,7 @@ async function loadInclusionHierarchy() {
   if (data.status !== "ok") return;
   state.hierarchyData = data;
   state.hierFocusNodeId = null;
+  state.hierActiveMemberByGroup = {};
   if (!state.hierDepthMode) state.hierDepthMode = "1";
   if (!state.hierSidebarMode) state.hierSidebarMode = "roots";
   renderInclusionHierarchy(true);
@@ -3962,11 +4043,14 @@ function renderHierSidebar() {
       const up = parents.get(n.id)?.length || 0;
       const dn = children.get(n.id)?.length || 0;
       const active = n.id === state.hierFocusNodeId ? "active" : "";
-      const eq = n.is_equivalent_group ? `<span class="hier-sb-eq" title="Behavior equivalenti">⇔</span>` : "";
+      const eq = n.is_equivalent_group ? `<span class="hier-sb-eq" title="Behavior equivalenti (stesse PE)">⇔</span>` : "";
+      const dispLabel = n.is_equivalent_group && (n.member_ids || []).length > 1
+        ? n.member_ids.join(" ⇔ ")
+        : n.label;
       return `
         <div class="hier-sb-item ${active}" data-id="${escapeXml(n.id)}">
           <div class="hier-sb-row1">
-            <span class="hier-sb-id">${escapeXml(n.label)} ${eq}</span>
+            <span class="hier-sb-id">${escapeXml(dispLabel)} ${eq}</span>
             <span class="hier-sb-counts">
               ${up ? `<span class="hier-cnt-up" title="Sovra-behavior diretti">↑${up}</span>` : ""}
               ${dn ? `<span class="hier-cnt-dn" title="Sotto-behavior diretti">↓${dn}</span>` : ""}
@@ -4053,29 +4137,44 @@ function renderHierHourglass(resetView = false) {
   // Update focus banner
   const upCnt = [...levelOf.values()].filter((v) => v < 0).length;
   const dnCnt = [...levelOf.values()].filter((v) => v > 0).length;
+  const focusMembers =
+    fnode.members && fnode.members.length
+      ? fnode.members
+      : [{ idx: fnode.rep_idx, id: fnode.label, TC: fnode.TC, dag: fnode.dag }];
+  const focusIsEq = focusMembers.length > 1;
+  const focusActive = getHierActiveMember(fnode);
+  const focusTitle = focusIsEq ? focusMembers.map((m) => m.id).join(" ⇔ ") : fnode.label;
   if (bannerEl) {
+    const actionBtnsHtml = focusIsEq
+      ? `<button type="button" class="btn btn-xs btn-primary" id="hier-open-detail-btn">Dettaglio ${escapeXml(focusActive.id)}</button>
+         <button type="button" class="btn btn-xs" id="hier-eq-compare-btn" title="Confronta i behavior equivalenti">Confronta ${escapeXml(focusMembers[0].id)} ⇔ ${escapeXml(focusMembers[1].id)}</button>`
+      : `<button type="button" class="btn btn-xs btn-primary" id="hier-open-detail-btn">Dettaglio ${escapeXml(fnode.label)}</button>`;
+
     bannerEl.innerHTML = `
       <div class="hier-focus-info">
         <span>Focus:</span>
-        <span class="hier-focus-chip">${escapeXml(fnode.label)}</span>
-        <span>S: <b>${fnode.S} PE</b> (${fnode.support_pct}%) · TC: <b>${formatTC(fnode.TC)}</b></span>
+        <span class="hier-focus-chip" ${focusIsEq ? 'style="background:#7c3aed;"' : ""}>${escapeXml(focusTitle)}</span>
+        <span>S: <b>${fnode.S} PE</b> (${fnode.support_pct}%) · TC: <b>${formatTC(focusActive.TC)}</b></span>
         <span style="color:#0369a1;font-weight:700;">↑ ${upCnt} Sovra-behavior</span>
         <span style="color:#1d4ed8;font-weight:700;">↓ ${dnCnt} Sotto-behavior</span>
       </div>
       <div class="hier-focus-actions">
         <span class="hier-focus-hint">Clicca un nodo per centrarlo · Clicca una freccia per Confronta 2×2</span>
-        <button type="button" class="btn btn-xs btn-primary" id="hier-open-detail-btn">Dettaglio ${escapeXml(fnode.label)}</button>
+        ${actionBtnsHtml}
       </div>`;
     document.getElementById("hier-open-detail-btn")?.addEventListener("click", () => {
-      openBehaviorPopup(fnode.rep_idx, true);
+      openBehaviorPopup(focusActive.idx, true);
+    });
+    document.getElementById("hier-eq-compare-btn")?.addEventListener("click", () => {
+      runBehaviorComparison([focusMembers[0].idx, focusMembers[1].idx]);
     });
   }
 
-  // Layout coordinates
-  const cardW = 228;
-  const cardH = 108;
-  const focusW = 268;
-  const focusH = 122;
+  // Uniform single-card layout (topology & spacing unchanged even for equivalent groups)
+  const cardW = 236;
+  const cardH = 112;
+  const focusW = 276;
+  const focusH = 126;
   const gapX = 26;
   const gapY = 74;
   const coords = new Map();
@@ -4088,7 +4187,7 @@ function renderHierHourglass(resetView = false) {
     const isFocus = lv === 0;
     const w = isFocus ? focusW : cardW;
     const h = isFocus ? focusH : cardH;
-    const rowW = arr.length * w + (arr.length - 1) * gapX;
+    const rowW = arr.length * w + Math.max(0, arr.length - 1) * gapX;
     const startX = -rowW / 2;
     arr.forEach((n, idx) => {
       const x = startX + idx * (w + gapX);
@@ -4120,6 +4219,10 @@ function renderHierHourglass(resetView = false) {
     const a = coords.get(e.source);
     const b = coords.get(e.target);
     if (!a || !b) return;
+    const srcNode = nodeMap.get(e.source);
+    const tgtNode = nodeMap.get(e.target);
+    const srcAct = srcNode ? getHierActiveMember(srcNode) : { idx: e.source_idx, id: e.source_label };
+    const tgtAct = tgtNode ? getHierActiveMember(tgtNode) : { idx: e.target_idx, id: e.target_label };
     const sx = a.x + a.w / 2;
     const sy = a.y;
     const tx = b.x + b.w / 2;
@@ -4133,52 +4236,86 @@ function renderHierHourglass(resetView = false) {
     const mx = (sx + tx) / 2;
     const my = (sy + ty) / 2;
     svgHtml += `
-      <g class="hier-edge" data-src-idx="${e.source_idx}" data-tgt-idx="${e.target_idx}">
-        <title>Clicca per confrontare ${escapeXml(e.source_label)} e ${escapeXml(e.target_label)} (${isStruct ? "Strutturale" : "Solo empirica"})</title>
+      <g class="hier-edge" data-src-idx="${srcAct.idx}" data-tgt-idx="${tgtAct.idx}">
+        <title>Clicca per confrontare ${escapeXml(srcAct.id)} e ${escapeXml(tgtAct.id)} (${isStruct ? "Strutturale" : "Solo empirica"})</title>
         <path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${cy1.toFixed(1)}, ${tx.toFixed(1)} ${cy2.toFixed(1)}, ${tx.toFixed(1)} ${(ty + 4).toFixed(1)}" fill="none" stroke="${col}" stroke-width="${isStruct ? 2.2 : 1.8}" ${dash} marker-end="${marker}"/>
         <rect x="${(mx - 22).toFixed(1)}" y="${(my - 9).toFixed(1)}" width="44" height="18" rx="9" fill="#ffffff" stroke="${col}" stroke-width="1"/>
         <text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${col}">${e.share_pct}%</text>
       </g>`;
   });
 
-  // Nodes with shared buildMiniUmlInnerSvg
+  // Nodes: single card for all nodes; equivalent groups get a segmented control toggle in header
   coords.forEach((c, id) => {
     const n = nodeMap.get(id);
     const isFocus = c.lv === 0;
-    const borderCol = isFocus ? "#2563eb" : n.is_equivalent_group ? "#7c3aed" : "#cbd5e1";
-    const bgCol = isFocus ? "#eff6ff" : n.is_equivalent_group ? "#f5f3ff" : "#ffffff";
-    const sw = isFocus ? 2.6 : 1.4;
     const up = parents.get(id)?.length || 0;
     const dn = children.get(id)?.length || 0;
+    const members = n.members && n.members.length > 1 ? n.members : null;
+    const activeM = getHierActiveMember(n);
+    const isEq = Boolean(members);
 
-    const mini = buildMiniUmlInnerSvg(n, `hr${id.replace(/[^a-zA-Z0-9]/g, "")}`, 4, 3);
+    const borderCol = isFocus ? (isEq ? "#6d28d9" : "#2563eb") : isEq ? "#7c3aed" : "#cbd5e1";
+    const bgCol = isFocus ? (isEq ? "#f3e8ff" : "#eff6ff") : isEq ? "#faf5ff" : "#ffffff";
+    const sw = isFocus ? 2.6 : isEq ? 1.8 : 1.4;
+
+    const mini = buildMiniUmlInnerSvg(activeM, `hr${id.replace(/[^a-zA-Z0-9]/g, "")}m${activeM.idx}`, 4, 3);
     if (mini.defs) extraDefs += mini.defs;
     const availW = c.w - 20;
-    const availH = c.h - 48;
+    const availH = c.h - 52;
     const mScale = Math.min(1, availW / Math.max(1, mini.width), availH / Math.max(1, mini.height));
     const mOx = c.x + 10 + (availW - mini.width * mScale) / 2;
-    const mOy = c.y + 28 + (availH - mini.height * mScale) / 2;
+    const mOy = c.y + 32 + (availH - mini.height * mScale) / 2;
 
-    svgHtml += `<g class="hier-node" data-id="${escapeXml(id)}" data-rep-idx="${n.rep_idx}">`;
-    svgHtml += `<title>${isFocus ? "Clicca per aprire il dettaglio di " + escapeXml(n.label) : "Clicca per centrare " + escapeXml(n.label)}</title>`;
+    svgHtml += `<g class="hier-node" data-id="${escapeXml(id)}" data-active-idx="${activeM.idx}">`;
+    svgHtml += `<title>${isFocus ? "Clicca per aprire il dettaglio di " + escapeXml(activeM.id) : "Clicca per centrare " + escapeXml(activeM.id)}</title>`;
     svgHtml += `<rect class="hier-card-bg" x="${c.x.toFixed(1)}" y="${c.y.toFixed(1)}" width="${c.w}" height="${c.h}" rx="11" fill="${bgCol}" stroke="${borderCol}" stroke-width="${sw}"/>`;
-    svgHtml += `<text x="${(c.x + 12).toFixed(1)}" y="${(c.y + 20).toFixed(1)}" font-size="${isFocus ? 13.5 : 12.5}" font-weight="800" fill="#0f172a">${escapeXml(n.label)}</text>`;
-    svgHtml += `<text x="${(c.x + c.w - 12).toFixed(1)}" y="${(c.y + 20).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="#475569">${n.S} PE (${n.support_pct}%)</text>`;
+
+    if (isEq) {
+      const segW = c.w - 118;
+      const segBtns = members
+        .map(
+          (m) =>
+            `<button type="button" class="hier-eq-seg-btn ${m.idx === activeM.idx ? "active" : ""}" data-gid="${escapeXml(id)}" data-midx="${m.idx}" title="Mostra ${escapeXml(m.id)}">${escapeXml(m.id)}</button>`
+        )
+        .join("");
+      svgHtml += `<foreignObject x="${(c.x + 8).toFixed(1)}" y="${(c.y + 6).toFixed(1)}" width="${segW}" height="24">
+        <div xmlns="http://www.w3.org/1999/xhtml" class="hier-eq-seg-wrap">${segBtns}</div>
+      </foreignObject>`;
+    } else {
+      svgHtml += `<text x="${(c.x + 12).toFixed(1)}" y="${(c.y + 21).toFixed(1)}" font-size="${isFocus ? 13.5 : 12.5}" font-weight="800" fill="#0f172a">${escapeXml(n.label)}</text>`;
+    }
+
+    svgHtml += `<text x="${(c.x + c.w - 10).toFixed(1)}" y="${(c.y + 21).toFixed(1)}" text-anchor="end" font-size="10.2" font-weight="700" fill="#475569">${n.S} PE (${n.support_pct}%)</text>`;
     svgHtml += `<g transform="translate(${mOx.toFixed(1)},${mOy.toFixed(1)}) scale(${mScale.toFixed(3)})">${mini.inner}</g>`;
-    svgHtml += `<text x="${(c.x + 12).toFixed(1)}" y="${(c.y + c.h - 8).toFixed(1)}" font-size="10" fill="#64748b">TC: ${escapeXml(formatTC(n.TC))}</text>`;
+    svgHtml += `<text x="${(c.x + 12).toFixed(1)}" y="${(c.y + c.h - 8).toFixed(1)}" font-size="10" fill="#64748b">TC: ${escapeXml(formatTC(activeM.TC))}</text>`;
     svgHtml += `<text x="${(c.x + c.w - 12).toFixed(1)}" y="${(c.y + c.h - 8).toFixed(1)}" text-anchor="end" font-size="10" font-weight="700" fill="#64748b">↑${up} · ↓${dn}</text>`;
     svgHtml += `</g>`;
   });
 
   vp.innerHTML = (extraDefs ? `<defs>${extraDefs}</defs>` : "") + svgHtml;
 
+  // Segmented control click: switch active behavior ONLY inside that card (no card click propagation)
+  vp.querySelectorAll(".hier-eq-seg-btn").forEach((btn) => {
+    btn.addEventListener("mousedown", (ev) => ev.stopPropagation());
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const gid = btn.dataset.gid;
+      const midx = Number(btn.dataset.midx);
+      if (!gid || Number.isNaN(midx)) return;
+      if (!state.hierActiveMemberByGroup) state.hierActiveMemberByGroup = {};
+      state.hierActiveMemberByGroup[gid] = midx;
+      renderHierHourglass(false);
+    });
+  });
+
   vp.querySelectorAll(".hier-node").forEach((g) => {
     g.addEventListener("click", (ev) => {
       ev.stopPropagation();
       const nid = g.dataset.id;
-      const repIdx = Number(g.dataset.repIdx);
+      const activeIdx = Number(g.dataset.activeIdx);
       if (nid === state.hierFocusNodeId) {
-        if (!Number.isNaN(repIdx)) openBehaviorPopup(repIdx, true);
+        if (!Number.isNaN(activeIdx)) openBehaviorPopup(activeIdx, true);
       } else {
         state.hierFocusNodeId = nid;
         renderInclusionHierarchy(true);
@@ -4225,22 +4362,66 @@ function renderHierHourglass(resetView = false) {
 // ============================================================================
 // DASHBOARD SUBVIEW 4: ANALISI TRA LE CONFIGURAZIONI
 // ============================================================================
+function renderCrossBehaviorDropdown(behs) {
+  const idEl = document.getElementById("cross-beh-dd-id");
+  const miniEl = document.getElementById("cross-beh-dd-mini");
+  const supEl = document.getElementById("cross-beh-dd-sup");
+  const menu = document.getElementById("cross-beh-dd-menu");
+  const trig = document.getElementById("cross-beh-dd-trigger");
+  if (!menu) return;
+
+  const activeBeh = behs.find((b) => b.behavior_idx === state.crossBehIdx) || behs[0];
+  if (activeBeh) {
+    if (idEl) idEl.textContent = activeBeh.id;
+    if (miniEl) miniEl.innerHTML = buildMiniUmlPreviewSvg(activeBeh, 4, 2);
+    if (supEl) supEl.textContent = `${activeBeh.S} PE`;
+  }
+
+  const sortedBehs = [...behs].sort((a, b) => b.S - a.S);
+  menu.innerHTML = sortedBehs
+    .map((b) => {
+      const mini = buildMiniUmlPreviewSvg(b, 5, 3);
+      return `<button type="button" class="cross-dd-item ${b.behavior_idx === state.crossBehIdx ? "active" : ""}" data-bidx="${b.behavior_idx}" role="option" aria-selected="${b.behavior_idx === state.crossBehIdx}">
+        <span class="beh-id-badge">${escapeXml(b.id)}</span>
+        <div class="cross-dd-item-mini">${mini}</div>
+        <span class="cross-dd-item-sup">${b.S} PE</span>
+      </button>`;
+    })
+    .join("");
+
+  menu.onmouseleave = () => hideBehUmlHoverCard();
+
+  menu.querySelectorAll(".cross-dd-item").forEach((btn) => {
+    btn.addEventListener("mouseenter", () => {
+      const b = findBehaviorByIdx(Number(btn.dataset.bidx));
+      if (b) showBehUmlHoverCard(b, menu, "left", btn);
+    });
+    btn.addEventListener("click", () => {
+      const bIdx = Number(btn.dataset.bidx);
+      menu.classList.add("hidden");
+      trig?.setAttribute("aria-expanded", "false");
+      hideBehUmlHoverCard();
+      state.crossBehIdx = bIdx;
+      loadCrossConfigAnalysis(true);
+    });
+  });
+}
+
 async function loadCrossConfigAnalysis(reset = true) {
-  const sel = document.getElementById("cross-beh-select");
   const tbody = document.getElementById("cross-config-tbody");
   const moreWrap = document.getElementById("cross-config-more-wrap");
   if (!tbody) return;
 
   const behs = (state.behDistData && state.behDistData.behaviors) || [];
-  if (sel && (reset || !sel.options.length)) {
+  if (behs.length) {
     const currIdx =
       state.crossBehIdx !== undefined && behs.some((b) => b.behavior_idx === state.crossBehIdx)
         ? state.crossBehIdx
         : behs[0]?.behavior_idx ?? 0;
     state.crossBehIdx = currIdx;
-    sel.innerHTML = behs
-      .map((b) => `<option value="${b.behavior_idx}" ${b.behavior_idx === currIdx ? "selected" : ""}>${b.id} (${b.S} PE)</option>`)
-      .join("");
+    if (reset || !document.getElementById("cross-beh-dd-menu")?.children.length) {
+      renderCrossBehaviorDropdown(behs);
+    }
   }
 
   if (reset) {

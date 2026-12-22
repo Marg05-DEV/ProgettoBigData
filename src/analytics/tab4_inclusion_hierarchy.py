@@ -148,6 +148,15 @@ def compute_inclusion_hierarchy(
                 "support_pct": g["support_pct"],
                 "TC": g["TC"],
                 "dag": g["dag"],
+                "members": [
+                    {
+                        "idx": m_idx,
+                        "id": beh_by_idx[m_idx]["id"],
+                        "TC": beh_by_idx[m_idx]["TC"],
+                        "dag": beh_by_idx[m_idx].get("dag"),
+                    }
+                    for m_idx in g["member_idxs"]
+                ],
             })
 
     equiv_groups = sum(1 for g in groups if len(g["member_idxs"]) > 1)
