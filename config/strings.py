@@ -349,6 +349,11 @@ STRINGS: Dict[str, str] = {
     "modal_cmp_structural_none": "Nessuna relazione strutturale",
     "modal_beh_inclusions_empty": "Nessuna relazione di inclusione",
     "dash_hierarchy_empty": "Nessuna relazione di inclusione trovata nella configurazione attiva.",
+    "dash_hierarchy_tooltip": "Vista focalizzata a clessidra delle implicazioni esatte al 100% (A ⇒ B: ogni PE con A contiene anche B). Sopra appaiono i sovra-behavior più generali, sotto i sotto-behavior più specifici. Clicca un nodo per spostare il focus, clicca il nodo centrale (o il pulsante Dettaglio) per il dettaglio, oppure clicca una freccia per aprire il Confronto 2×2.",
+    "dash_hierarchy_tab_roots": "Radici / Famiglie",
+    "dash_hierarchy_tab_all": "Tutti i Behavior",
+    "dash_hierarchy_depth_1": "Diretti (1 livello)",
+    "dash_hierarchy_depth_all": "Catena completa",
     "dash_cross_empty": "Nessun behavior correlato trovato nelle altre configurazioni.",
 }
 

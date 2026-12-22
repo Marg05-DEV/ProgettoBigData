@@ -411,12 +411,15 @@
               <span class="info-tip-wrap">
                 <button type="button" class="info-btn" aria-label="Info Gerarchia di inclusione">{{ info_icon() }}</button>
                 <span class="info-tip-popover">
-                  Diagramma di Hasse delle implicazioni esatte al 100% (A ⇒ B: ogni PE con A contiene anche B). Clicca un nodo per il dettaglio o un arco per il confronto.
+                  {{ s.dash_hierarchy_tooltip | safe }}
                 </span>
               </span>
             </div>
             <div class="header-actions">
-              <input type="text" id="hier-search-id" class="input-sm" placeholder="Cerca ID (es. B10)..." style="width:130px;" />
+              <div class="hier-pill-group" id="hier-depth-filter" role="group" aria-label="Profondità gerarchia">
+                <button type="button" class="hier-pill-btn active" data-depth="1">{{ s.dash_hierarchy_depth_1 | safe }}</button>
+                <button type="button" class="hier-pill-btn" data-depth="all">{{ s.dash_hierarchy_depth_all | safe }}</button>
+              </div>
               <label class="hier-ctrl-lbl">Supporto min:
                 <input type="number" id="hier-min-support" class="input-sm" min="0" value="0" style="width:72px;" />
               </label>
@@ -425,7 +428,6 @@
                 <option value="structural">Solo strutturali (embedding)</option>
                 <option value="empirical">Solo empiriche</option>
               </select>
-              <button type="button" class="btn btn-xs" id="hier-clear-focus" style="display:none;">Mostra tutto</button>
             </div>
           </div>
           <div class="visual-legend-strip hier-legend-strip">
@@ -434,9 +436,37 @@
             <span class="hier-leg-item"><span class="hier-node-swatch equiv"></span> Equivalenti (A ⇔ B)</span>
             <span id="hier-stats-badge" class="hier-stats-badge"></span>
           </div>
-          <div class="hierarchy-canvas-box">
-            <div id="hierarchy-cy" class="cy-canvas"></div>
-            <div id="hierarchy-empty-msg" class="dash-placeholder-body hidden">{{ s.dash_hierarchy_empty | safe }}</div>
+          <div class="hierarchy-canvas-box hier-split-layout" id="hier-split-layout">
+            <aside class="hier-sidebar">
+              <div class="hier-sb-search-wrap">
+                <input type="text" id="hier-search-id" class="input-sm hier-sb-search" placeholder="Cerca ID (es. B10)..." />
+              </div>
+              <div class="hier-sb-tabs" id="hier-sb-tabs">
+                <button type="button" class="hier-sb-tab active" data-mode="roots">{{ s.dash_hierarchy_tab_roots | safe }}</button>
+                <button type="button" class="hier-sb-tab" data-mode="all">{{ s.dash_hierarchy_tab_all | safe }}</button>
+              </div>
+              <div class="hier-sb-list" id="hier-sb-list"></div>
+            </aside>
+            <div class="hier-canvas-area">
+              <div class="hier-focus-banner" id="hier-focus-banner"></div>
+              <svg id="hier-hourglass-svg" class="hier-hourglass-svg">
+                <defs>
+                  <marker id="hier-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M0,1 L9,5 L0,9 z" fill="#2563eb"></path>
+                  </marker>
+                  <marker id="hier-arr-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M0,1 L9,5 L0,9 z" fill="#ea580c"></path>
+                  </marker>
+                </defs>
+                <g id="hier-viewport"></g>
+              </svg>
+              <div class="hier-zoom-ctrls">
+                <button type="button" class="btn btn-xs" id="hier-btn-z-in" title="Zoom avanti">+</button>
+                <button type="button" class="btn btn-xs" id="hier-btn-z-out" title="Zoom indietro">−</button>
+                <button type="button" class="btn btn-xs btn-primary" id="hier-btn-z-reset">Ricentra</button>
+              </div>
+              <div id="hierarchy-empty-msg" class="dash-placeholder-body hidden">{{ s.dash_hierarchy_empty | safe }}</div>
+            </div>
           </div>
         </div>
       </div>

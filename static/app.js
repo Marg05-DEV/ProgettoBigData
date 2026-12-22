@@ -3733,16 +3733,37 @@ function bindEvents() {
     }
   });
 
-  // Hierarchy controls
+  // Hierarchy controls (Hourglass / Ego-Graph)
   document.getElementById("hier-min-support")?.addEventListener("change", () => loadInclusionHierarchy());
   document.getElementById("hier-rel-filter")?.addEventListener("change", () => loadInclusionHierarchy());
-  document.getElementById("hier-search-id")?.addEventListener("input", () => renderInclusionHierarchy());
-  document.getElementById("hier-clear-focus")?.addEventListener("click", () => {
-    state.hierFocusNodeId = null;
-    const inp = document.getElementById("hier-search-id");
-    if (inp) inp.value = "";
-    renderInclusionHierarchy();
+  document.getElementById("hier-search-id")?.addEventListener("input", () => renderHierSidebar());
+  document.getElementById("hier-search-id")?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    const q = (e.target.value || "").trim().toUpperCase();
+    const nodes = state.hierarchyData?.nodes || [];
+    const found = nodes.find((n) => (n.member_ids || []).some((id) => id.toUpperCase() === q) || n.label.toUpperCase().includes(q));
+    if (found) {
+      state.hierFocusNodeId = found.id;
+      renderInclusionHierarchy(true);
+    }
   });
+  document.querySelectorAll("#hier-depth-filter .hier-pill-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#hier-depth-filter .hier-pill-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.hierDepthMode = btn.dataset.depth || "1";
+      renderHierHourglass(true);
+    });
+  });
+  document.querySelectorAll("#hier-sb-tabs .hier-sb-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#hier-sb-tabs .hier-sb-tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.hierSidebarMode = btn.dataset.mode || "roots";
+      renderHierSidebar();
+    });
+  });
+  bindHierPanZoom();
 
   // Cross-config controls
   document.getElementById("cross-beh-select")?.addEventListener("change", (e) => {
@@ -3755,8 +3776,92 @@ function bindEvents() {
 }
 
 // ============================================================================
-// DASHBOARD SUBVIEW 3: GERARCHIA DI INCLUSIONE (HASSE DIAGRAM)
+// DASHBOARD SUBVIEW 3: GERARCHIA DI INCLUSIONE (VISTA CLESSIDRA / EGO-GRAFO)
 // ============================================================================
+function bindHierPanZoom() {
+  const svg = document.getElementById("hier-hourglass-svg");
+  if (!svg || svg.dataset.pzBound) return;
+  svg.dataset.pzBound = "1";
+  let dragging = false;
+  let sx = 0;
+  let sy = 0;
+  svg.addEventListener("mousedown", (e) => {
+    if (e.target.closest(".hier-node") || e.target.closest(".hier-edge")) return;
+    dragging = true;
+    sx = e.clientX - (state.hierTx || 0);
+    sy = e.clientY - (state.hierTy || 0);
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    state.hierTx = e.clientX - sx;
+    state.hierTy = e.clientY - sy;
+    applyHierTransform();
+  });
+  window.addEventListener("mouseup", () => {
+    dragging = false;
+  });
+  svg.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      state.hierScale = Math.min(2.2, Math.max(0.25, (state.hierScale || 1) * factor));
+      applyHierTransform();
+    },
+    { passive: false }
+  );
+  document.getElementById("hier-btn-z-in")?.addEventListener("click", () => {
+    state.hierScale = Math.min(2.2, (state.hierScale || 1) * 1.18);
+    applyHierTransform();
+  });
+  document.getElementById("hier-btn-z-out")?.addEventListener("click", () => {
+    state.hierScale = Math.max(0.25, (state.hierScale || 1) * 0.85);
+    applyHierTransform();
+  });
+  document.getElementById("hier-btn-z-reset")?.addEventListener("click", () => {
+    renderHierHourglass(true);
+  });
+}
+
+function applyHierTransform() {
+  const vp = document.getElementById("hier-viewport");
+  if (!vp) return;
+  const tx = state.hierTx || 0;
+  const ty = state.hierTy || 0;
+  const sc = state.hierScale || 1;
+  vp.setAttribute("transform", `translate(${tx.toFixed(1)},${ty.toFixed(1)}) scale(${sc.toFixed(3)})`);
+}
+
+function buildHierAdjacency(nodes, edges) {
+  const parents = new Map();
+  const children = new Map();
+  nodes.forEach((n) => {
+    parents.set(n.id, []);
+    children.set(n.id, []);
+  });
+  edges.forEach((e) => {
+    // source => target: source is more specific (sub-behavior), target is more general (super-behavior)
+    if (parents.has(e.source)) parents.get(e.source).push({ id: e.target, edge: e });
+    if (children.has(e.target)) children.get(e.target).push({ id: e.source, edge: e });
+  });
+  return { parents, children };
+}
+
+function countHierDescendants(startId, children) {
+  const seen = new Set();
+  const q = [startId];
+  while (q.length) {
+    const u = q.shift();
+    (children.get(u) || []).forEach((c) => {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        q.push(c.id);
+      }
+    });
+  }
+  return seen.size;
+}
+
 async function loadInclusionHierarchy() {
   const minSup = Number(document.getElementById("hier-min-support")?.value || 0);
   const relFilter = document.getElementById("hier-rel-filter")?.value || "all";
@@ -3767,195 +3872,354 @@ async function loadInclusionHierarchy() {
   if (data.status !== "ok") return;
   state.hierarchyData = data;
   state.hierFocusNodeId = null;
-  renderInclusionHierarchy();
+  if (!state.hierDepthMode) state.hierDepthMode = "1";
+  if (!state.hierSidebarMode) state.hierSidebarMode = "roots";
+  renderInclusionHierarchy(true);
 }
 
-function renderInclusionHierarchy() {
+function renderInclusionHierarchy(resetView = true) {
   const data = state.hierarchyData;
-  const container = document.getElementById("hierarchy-cy");
-  const emptyEl = document.getElementById("hierarchy-empty-msg");
   const statsEl = document.getElementById("hier-stats-badge");
-  const clearBtn = document.getElementById("hier-clear-focus");
-  if (!container || !data) return;
-
-  if (state.hierCy) {
-    state.hierCy.destroy();
-    state.hierCy = null;
-  }
+  const emptyEl = document.getElementById("hierarchy-empty-msg");
+  const svgEl = document.getElementById("hier-hourglass-svg");
+  const bannerEl = document.getElementById("hier-focus-banner");
+  if (!data) return;
 
   const st = data.stats || {};
   if (statsEl) {
     statsEl.textContent = `Nodi: ${st.total_nodes || 0} · Strutturali: ${st.structural || 0} · Empiriche: ${st.empirical || 0} · Gruppi equivalenti: ${st.equivalent_groups || 0}`;
   }
 
-  let nodes = data.nodes || [];
-  let edges = data.edges || [];
-
-  // Optional search / subtree focus (show matching node + all its ancestors & descendants)
-  const searchQ = (document.getElementById("hier-search-id")?.value || "").trim().toUpperCase();
-  let focusId = state.hierFocusNodeId;
-  if (!focusId && searchQ) {
-    const found = nodes.find((n) => n.member_ids.some((id) => id.toUpperCase() === searchQ) || n.label.toUpperCase().includes(searchQ));
-    if (found) focusId = found.id;
-  }
-
-  if (clearBtn) {
-    clearBtn.style.display = focusId ? "inline-flex" : "none";
-  }
-
-  if (focusId) {
-    const keep = new Set([focusId]);
-    const outAdj = new Map();
-    const inAdj = new Map();
-    edges.forEach((e) => {
-      if (!outAdj.has(e.source)) outAdj.set(e.source, []);
-      if (!inAdj.has(e.target)) inAdj.set(e.target, []);
-      outAdj.get(e.source).push(e.target);
-      inAdj.get(e.target).push(e.source);
-    });
-    const walk = (adj) => {
-      const q = [focusId];
-      while (q.length) {
-        const u = q.shift();
-        (adj.get(u) || []).forEach((v) => {
-          if (!keep.has(v)) {
-            keep.add(v);
-            q.push(v);
-          }
-        });
-      }
-    };
-    walk(outAdj);
-    walk(inAdj);
-    nodes = nodes.filter((n) => keep.has(n.id));
-    edges = edges.filter((e) => keep.has(e.source) && keep.has(e.target));
-  }
-
+  const nodes = data.nodes || [];
+  const edges = data.edges || [];
   if (!nodes.length) {
     emptyEl?.classList.remove("hidden");
+    if (svgEl) svgEl.style.display = "none";
+    if (bannerEl) bannerEl.style.display = "none";
+    const sb = document.getElementById("hier-sb-list");
+    if (sb) sb.innerHTML = `<div style="padding:16px;text-align:center;color:#94a3b8;font-size:12px;">Nessun behavior</div>`;
     return;
   }
+
   emptyEl?.classList.add("hidden");
+  if (svgEl) svgEl.style.display = "block";
+  if (bannerEl) bannerEl.style.display = "flex";
 
-  const elements = [];
-  nodes.forEach((n) => {
-    elements.push({
-      data: {
-        id: n.id,
-        label: `${n.label}\n${n.S} PE (${n.support_pct}%)`,
-        rep_idx: n.rep_idx,
-        is_equiv: Boolean(n.is_equivalent_group),
-        is_focus: n.id === focusId,
-      },
-    });
-  });
-  edges.forEach((e) => {
-    elements.push({
-      data: {
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        source_idx: e.source_idx,
-        target_idx: e.target_idx,
-        relation_type: e.relation_type,
-        label: `${e.share_pct}%`,
-      },
-    });
-  });
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const { parents, children } = buildHierAdjacency(nodes, edges);
 
-  const cy = cytoscape({
-    container,
-    elements,
-    userZoomingEnabled: true,
-    userPanningEnabled: true,
-    minZoom: 0.25,
-    maxZoom: 2.2,
-    style: [
-      {
-        selector: "node",
-        style: {
-          shape: "round-rectangle",
-          width: "label",
-          height: "label",
-          padding: "10px",
-          label: "data(label)",
-          "text-wrap": "wrap",
-          "text-valign": "center",
-          "text-halign": "center",
-          "font-size": "11px",
-          "font-weight": "700",
-          color: "#0f172a",
-          "background-color": (ele) => (ele.data("is_equiv") ? "#f3e8ff" : "#ffffff"),
-          "border-width": (ele) => (ele.data("is_focus") ? 3.2 : ele.data("is_equiv") ? 2.4 : 1.8),
-          "border-color": (ele) => (ele.data("is_focus") ? "#1d4ed8" : ele.data("is_equiv") ? "#7c3aed" : "#64748b"),
-        },
-      },
-      {
-        selector: "edge[relation_type='structural']",
-        style: {
-          "curve-style": "bezier",
-          "target-arrow-shape": "triangle",
-          width: 2.8,
-          "line-style": "solid",
-          "line-color": "#2563eb",
-          "target-arrow-color": "#2563eb",
-          label: "data(label)",
-          "font-size": "9.5px",
-          "font-weight": "700",
-          color: "#1e3a8a",
-          "text-background-color": "#ffffff",
-          "text-background-opacity": 0.9,
-          "text-background-padding": "2px",
-        },
-      },
-      {
-        selector: "edge[relation_type='empirical']",
-        style: {
-          "curve-style": "bezier",
-          "target-arrow-shape": "triangle",
-          width: 2.0,
-          "line-style": "dashed",
-          "line-dash-pattern": [6, 4],
-          "line-color": "#ea580c",
-          "target-arrow-color": "#ea580c",
-          label: "data(label)",
-          "font-size": "9.5px",
-          "font-weight": "700",
-          color: "#9a3412",
-          "text-background-color": "#ffffff",
-          "text-background-opacity": 0.9,
-          "text-background-padding": "2px",
-        },
-      },
-    ],
-    layout: {
-      name: "dagre",
-      rankDir: "BT",
-      nodeSep: 34,
-      rankSep: 64,
-      padding: 24,
-    },
-  });
+  if (!state.hierFocusNodeId || !nodeMap.has(state.hierFocusNodeId)) {
+    const richMiddle = nodes.find(
+      (n) => (parents.get(n.id)?.length || 0) > 0 && (children.get(n.id)?.length || 0) >= 2
+    );
+    const topRoot = [...nodes]
+      .filter((n) => (parents.get(n.id)?.length || 0) === 0 && (children.get(n.id)?.length || 0) > 0)
+      .sort((a, b) => countHierDescendants(b.id, children) - countHierDescendants(a.id, children) || b.S - a.S)[0];
+    state.hierFocusNodeId = (richMiddle || topRoot || nodes[0]).id;
+  }
 
-  cy.on("tap", "node", (evt) => {
-    const repIdx = Number(evt.target.data("rep_idx"));
-    if (!Number.isNaN(repIdx)) openBehaviorPopup(repIdx, true);
-  });
-  cy.on("cxttap", "node", (evt) => {
-    state.hierFocusNodeId = evt.target.id();
-    renderInclusionHierarchy();
-  });
-  cy.on("tap", "edge", (evt) => {
-    const a = Number(evt.target.data("source_idx"));
-    const b = Number(evt.target.data("target_idx"));
-    if (!Number.isNaN(a) && !Number.isNaN(b)) {
-      runBehaviorComparison([a, b]);
+  renderHierSidebar();
+  renderHierHourglass(resetView);
+}
+
+function renderHierSidebar() {
+  const data = state.hierarchyData;
+  const listEl = document.getElementById("hier-sb-list");
+  if (!data || !listEl) return;
+
+  const nodes = data.nodes || [];
+  const edges = data.edges || [];
+  const { parents, children } = buildHierAdjacency(nodes, edges);
+  const q = (document.getElementById("hier-search-id")?.value || "").trim().toLowerCase();
+  const mode = state.hierSidebarMode || "roots";
+
+  let list = nodes.filter((n) => {
+    if (q) {
+      const match =
+        n.label.toLowerCase().includes(q) ||
+        (n.member_ids || []).some((id) => id.toLowerCase().includes(q));
+      if (!match) return false;
     }
+    if (mode === "roots" && !q) {
+      return (parents.get(n.id)?.length || 0) === 0 && (children.get(n.id)?.length || 0) > 0;
+    }
+    return true;
   });
 
-  cy.fit(undefined, 24);
-  attachZoomToolbar(container.parentElement || container, cy);
-  state.hierCy = cy;
+  if (mode === "roots" && !q) {
+    list.sort((a, b) => countHierDescendants(b.id, children) - countHierDescendants(a.id, children) || b.S - a.S);
+  } else {
+    list.sort((a, b) => b.S - a.S);
+  }
+
+  if (!list.length) {
+    listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Nessun behavior trovato</div>`;
+    return;
+  }
+
+  listEl.innerHTML = list
+    .map((n) => {
+      const up = parents.get(n.id)?.length || 0;
+      const dn = children.get(n.id)?.length || 0;
+      const active = n.id === state.hierFocusNodeId ? "active" : "";
+      const eq = n.is_equivalent_group ? `<span class="hier-sb-eq" title="Behavior equivalenti">⇔</span>` : "";
+      return `
+        <div class="hier-sb-item ${active}" data-id="${escapeXml(n.id)}">
+          <div class="hier-sb-row1">
+            <span class="hier-sb-id">${escapeXml(n.label)} ${eq}</span>
+            <span class="hier-sb-counts">
+              ${up ? `<span class="hier-cnt-up" title="Sovra-behavior diretti">↑${up}</span>` : ""}
+              ${dn ? `<span class="hier-cnt-dn" title="Sotto-behavior diretti">↓${dn}</span>` : ""}
+            </span>
+          </div>
+          <div class="hier-sb-meta">
+            <span>S: <b>${n.S} PE</b> (${n.support_pct}%)</span>
+            <span>TC: <b>${formatTC(n.TC)}</b></span>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  listEl.querySelectorAll(".hier-sb-item").forEach((it) => {
+    it.addEventListener("click", () => {
+      state.hierFocusNodeId = it.dataset.id;
+      renderInclusionHierarchy(true);
+    });
+  });
+}
+
+function renderHierHourglass(resetView = false) {
+  const data = state.hierarchyData;
+  const svgEl = document.getElementById("hier-hourglass-svg");
+  const vp = document.getElementById("hier-viewport");
+  const bannerEl = document.getElementById("hier-focus-banner");
+  if (!data || !svgEl || !vp) return;
+
+  const nodes = data.nodes || [];
+  const edges = data.edges || [];
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const fid = state.hierFocusNodeId;
+  const fnode = nodeMap.get(fid);
+  if (!fnode) return;
+
+  const { parents, children } = buildHierAdjacency(nodes, edges);
+  const maxDepth = (state.hierDepthMode || "1") === "1" ? 1 : 99;
+
+  const levelOf = new Map([[fid, 0]]);
+  const visibleEdges = [];
+  const edgeSeen = new Set();
+
+  // BFS UP (super-behaviors: more general)
+  const qUp = [{ id: fid, d: 0 }];
+  while (qUp.length) {
+    const { id, d } = qUp.shift();
+    if (d >= maxDepth) continue;
+    (parents.get(id) || []).forEach((p) => {
+      if (!levelOf.has(p.id) || levelOf.get(p.id) > -(d + 1)) {
+        levelOf.set(p.id, -(d + 1));
+        qUp.push({ id: p.id, d: d + 1 });
+      }
+      if (!edgeSeen.has(p.edge.id)) {
+        edgeSeen.add(p.edge.id);
+        visibleEdges.push(p.edge);
+      }
+    });
+  }
+
+  // BFS DOWN (sub-behaviors: more specific)
+  const qDn = [{ id: fid, d: 0 }];
+  while (qDn.length) {
+    const { id, d } = qDn.shift();
+    if (d >= maxDepth) continue;
+    (children.get(id) || []).forEach((c) => {
+      if (!levelOf.has(c.id) || levelOf.get(c.id) < d + 1) {
+        levelOf.set(c.id, d + 1);
+        qDn.push({ id: c.id, d: d + 1 });
+      }
+      if (!edgeSeen.has(c.edge.id)) {
+        edgeSeen.add(c.edge.id);
+        visibleEdges.push(c.edge);
+      }
+    });
+  }
+
+  const byLevel = new Map();
+  levelOf.forEach((lv, id) => {
+    if (!byLevel.has(lv)) byLevel.set(lv, []);
+    byLevel.get(lv).push(nodeMap.get(id));
+  });
+  const levels = [...byLevel.keys()].sort((a, b) => a - b);
+
+  // Update focus banner
+  const upCnt = [...levelOf.values()].filter((v) => v < 0).length;
+  const dnCnt = [...levelOf.values()].filter((v) => v > 0).length;
+  if (bannerEl) {
+    bannerEl.innerHTML = `
+      <div class="hier-focus-info">
+        <span>Focus:</span>
+        <span class="hier-focus-chip">${escapeXml(fnode.label)}</span>
+        <span>S: <b>${fnode.S} PE</b> (${fnode.support_pct}%) · TC: <b>${formatTC(fnode.TC)}</b></span>
+        <span style="color:#0369a1;font-weight:700;">↑ ${upCnt} Sovra-behavior</span>
+        <span style="color:#1d4ed8;font-weight:700;">↓ ${dnCnt} Sotto-behavior</span>
+      </div>
+      <div class="hier-focus-actions">
+        <span class="hier-focus-hint">Clicca un nodo per centrarlo · Clicca una freccia per Confronta 2×2</span>
+        <button type="button" class="btn btn-xs btn-primary" id="hier-open-detail-btn">Dettaglio ${escapeXml(fnode.label)}</button>
+      </div>`;
+    document.getElementById("hier-open-detail-btn")?.addEventListener("click", () => {
+      openBehaviorPopup(fnode.rep_idx, true);
+    });
+  }
+
+  // Layout coordinates
+  const cardW = 228;
+  const cardH = 108;
+  const focusW = 268;
+  const focusH = 122;
+  const gapX = 26;
+  const gapY = 74;
+  const coords = new Map();
+
+  let curY = 34;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  levels.forEach((lv) => {
+    const arr = byLevel.get(lv).sort((a, b) => b.S - a.S);
+    const isFocus = lv === 0;
+    const w = isFocus ? focusW : cardW;
+    const h = isFocus ? focusH : cardH;
+    const rowW = arr.length * w + (arr.length - 1) * gapX;
+    const startX = -rowW / 2;
+    arr.forEach((n, idx) => {
+      const x = startX + idx * (w + gapX);
+      coords.set(n.id, { x, y: curY, w, h, lv });
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x + w);
+    });
+    curY += h + gapY;
+  });
+
+  let svgHtml = "";
+  let extraDefs = "";
+
+  // Level labels on the left
+  levels.forEach((lv) => {
+    const sample = coords.get(byLevel.get(lv)[0].id);
+    const lbl =
+      lv === 0
+        ? "BEHAVIOR SELEZIONATO"
+        : lv < 0
+        ? `SOVRA-BEHAVIOR (liv. ${Math.abs(lv)})`
+        : `SOTTO-BEHAVIOR (liv. ${lv})`;
+    const col = lv === 0 ? "#2563eb" : "#94a3b8";
+    svgHtml += `<text x="${(minX - 18).toFixed(1)}" y="${(sample.y + sample.h / 2).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="${col}" letter-spacing="0.04em">${lbl}</text>`;
+  });
+
+  // Edges (source = sub-behavior below, target = super-behavior above)
+  visibleEdges.forEach((e) => {
+    const a = coords.get(e.source);
+    const b = coords.get(e.target);
+    if (!a || !b) return;
+    const sx = a.x + a.w / 2;
+    const sy = a.y;
+    const tx = b.x + b.w / 2;
+    const ty = b.y + b.h;
+    const cy1 = sy - 34;
+    const cy2 = ty + 34;
+    const isStruct = e.relation_type === "structural";
+    const col = isStruct ? "#2563eb" : "#ea580c";
+    const dash = isStruct ? "" : 'stroke-dasharray="6,4"';
+    const marker = isStruct ? "url(#hier-arr-blue)" : "url(#hier-arr-orange)";
+    const mx = (sx + tx) / 2;
+    const my = (sy + ty) / 2;
+    svgHtml += `
+      <g class="hier-edge" data-src-idx="${e.source_idx}" data-tgt-idx="${e.target_idx}">
+        <title>Clicca per confrontare ${escapeXml(e.source_label)} e ${escapeXml(e.target_label)} (${isStruct ? "Strutturale" : "Solo empirica"})</title>
+        <path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${cy1.toFixed(1)}, ${tx.toFixed(1)} ${cy2.toFixed(1)}, ${tx.toFixed(1)} ${(ty + 4).toFixed(1)}" fill="none" stroke="${col}" stroke-width="${isStruct ? 2.2 : 1.8}" ${dash} marker-end="${marker}"/>
+        <rect x="${(mx - 22).toFixed(1)}" y="${(my - 9).toFixed(1)}" width="44" height="18" rx="9" fill="#ffffff" stroke="${col}" stroke-width="1"/>
+        <text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${col}">${e.share_pct}%</text>
+      </g>`;
+  });
+
+  // Nodes with shared buildMiniUmlInnerSvg
+  coords.forEach((c, id) => {
+    const n = nodeMap.get(id);
+    const isFocus = c.lv === 0;
+    const borderCol = isFocus ? "#2563eb" : n.is_equivalent_group ? "#7c3aed" : "#cbd5e1";
+    const bgCol = isFocus ? "#eff6ff" : n.is_equivalent_group ? "#f5f3ff" : "#ffffff";
+    const sw = isFocus ? 2.6 : 1.4;
+    const up = parents.get(id)?.length || 0;
+    const dn = children.get(id)?.length || 0;
+
+    const mini = buildMiniUmlInnerSvg(n, `hr${id.replace(/[^a-zA-Z0-9]/g, "")}`, 4, 3);
+    if (mini.defs) extraDefs += mini.defs;
+    const availW = c.w - 20;
+    const availH = c.h - 48;
+    const mScale = Math.min(1, availW / Math.max(1, mini.width), availH / Math.max(1, mini.height));
+    const mOx = c.x + 10 + (availW - mini.width * mScale) / 2;
+    const mOy = c.y + 28 + (availH - mini.height * mScale) / 2;
+
+    svgHtml += `<g class="hier-node" data-id="${escapeXml(id)}" data-rep-idx="${n.rep_idx}">`;
+    svgHtml += `<title>${isFocus ? "Clicca per aprire il dettaglio di " + escapeXml(n.label) : "Clicca per centrare " + escapeXml(n.label)}</title>`;
+    svgHtml += `<rect class="hier-card-bg" x="${c.x.toFixed(1)}" y="${c.y.toFixed(1)}" width="${c.w}" height="${c.h}" rx="11" fill="${bgCol}" stroke="${borderCol}" stroke-width="${sw}"/>`;
+    svgHtml += `<text x="${(c.x + 12).toFixed(1)}" y="${(c.y + 20).toFixed(1)}" font-size="${isFocus ? 13.5 : 12.5}" font-weight="800" fill="#0f172a">${escapeXml(n.label)}</text>`;
+    svgHtml += `<text x="${(c.x + c.w - 12).toFixed(1)}" y="${(c.y + 20).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="#475569">${n.S} PE (${n.support_pct}%)</text>`;
+    svgHtml += `<g transform="translate(${mOx.toFixed(1)},${mOy.toFixed(1)}) scale(${mScale.toFixed(3)})">${mini.inner}</g>`;
+    svgHtml += `<text x="${(c.x + 12).toFixed(1)}" y="${(c.y + c.h - 8).toFixed(1)}" font-size="10" fill="#64748b">TC: ${escapeXml(formatTC(n.TC))}</text>`;
+    svgHtml += `<text x="${(c.x + c.w - 12).toFixed(1)}" y="${(c.y + c.h - 8).toFixed(1)}" text-anchor="end" font-size="10" font-weight="700" fill="#64748b">↑${up} · ↓${dn}</text>`;
+    svgHtml += `</g>`;
+  });
+
+  vp.innerHTML = (extraDefs ? `<defs>${extraDefs}</defs>` : "") + svgHtml;
+
+  vp.querySelectorAll(".hier-node").forEach((g) => {
+    g.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const nid = g.dataset.id;
+      const repIdx = Number(g.dataset.repIdx);
+      if (nid === state.hierFocusNodeId) {
+        if (!Number.isNaN(repIdx)) openBehaviorPopup(repIdx, true);
+      } else {
+        state.hierFocusNodeId = nid;
+        renderInclusionHierarchy(true);
+      }
+    });
+  });
+
+  vp.querySelectorAll(".hier-edge").forEach((g) => {
+    g.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const a = Number(g.dataset.srcIdx);
+      const b = Number(g.dataset.tgtIdx);
+      if (!Number.isNaN(a) && !Number.isNaN(b)) {
+        runBehaviorComparison([a, b]);
+      }
+    });
+  });
+
+  const doFit = () => {
+    const rect = svgEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const bx = minX - 175;
+    const bw = maxX - minX + 235;
+    const bh = curY;
+    const s = Math.min(1.05, (rect.width - 50) / Math.max(300, bw), (rect.height - 32) / Math.max(200, bh));
+    state.hierScale = Math.max(0.32, s);
+    state.hierTx = rect.width / 2 - (bx + bw / 2) * state.hierScale;
+    state.hierTy = Math.max(14, (rect.height - bh * state.hierScale) / 2);
+    applyHierTransform();
+  };
+
+  if (resetView) {
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      doFit();
+    } else {
+      requestAnimationFrame(doFit);
+    }
+  } else {
+    applyHierTransform();
+  }
 }
 
 // ============================================================================
