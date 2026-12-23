@@ -139,6 +139,7 @@ function formatTCDeltaInRefUnit(deltaVal, refVal) {
 function buildHistorySnapshot() {
   return {
     tab: state.activeTab,
+    subview: state.activeDashboardView || "tab-visual",
     cfgIdx: state.cfgIdx,
     zones: [...state.activeBehZones],
     popupBeh: state.popupBehaviorIdx,
@@ -146,7 +147,11 @@ function buildHistorySnapshot() {
 }
 
 function buildUrlHash(snap) {
-  const parts = [`tab=${snap.tab}`, `cfg=${snap.cfgIdx}`, `zones=${snap.zones.join(",")}`];
+  const parts = [`tab=${snap.tab}`];
+  if (snap.tab === "tab-dashboard" && snap.subview) {
+    parts.push(`sub=${snap.subview}`);
+  }
+  parts.push(`cfg=${snap.cfgIdx}`, `zones=${snap.zones.join(",")}`);
   if (snap.popupBeh !== null && snap.popupBeh !== undefined) {
     parts.push(`beh=${snap.popupBeh}`);
   }
@@ -187,8 +192,14 @@ async function restoreFromHistoryState(snap) {
       renderBehaviorsTable();
     }
 
+    const subviewChanged = Boolean(snap.subview && snap.subview !== state.activeDashboardView);
+    if (snap.subview) {
+      state.activeDashboardView = snap.subview;
+    }
     if (snap.tab && snap.tab !== state.activeTab) {
       switchTab(snap.tab, false);
+    } else if (state.activeTab === "tab-dashboard" && subviewChanged) {
+      switchDashboardView(snap.subview, false);
     }
 
     if (snap.popupBeh !== null && snap.popupBeh !== undefined) {
