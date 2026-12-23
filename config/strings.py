@@ -154,10 +154,15 @@ STRINGS: Dict[str, str] = {
     "page3_focal_title": "🎯 1. Grafo Focale delle Relazioni (Effetto Domino)",
     "page3_focal_info_aria": "Informazioni Grafo Focale",
     "page3_focal_info_tooltip": (
-        "Mostra a sinistra il Behavior centrale e a destra i legami <strong>Top</strong> (più co-occorrenti) "
-        "o <strong>Flop</strong> (meno co-occorrenti, inclusi gli 0%). Clicca su un nodo vicino per spostare "
-        "il focus su di esso, oppure sul nodo centrale per aprirne il grafo UML. Attiva <strong>⚖️ Confronta 2</strong> "
-        "per selezionare due nodi dal grafo e confrontarli."
+        "<strong>Esplorazione cumulativa What-If (Albero di Navigazione)</strong><br>"
+        "Combina passo dopo passo pi&ugrave; behavior co-occorrenti (<em>B<sub>1</sub> &and; B<sub>2</sub> &and; &hellip; &and; B<sub>k</sub></em>) "
+        "per osservare come si restringono le Process Execution condivise e come varia il <strong>TC medio</strong>.<br>"
+        "&bull; <strong>Percorso sopra:</strong> gli step gi&agrave; scelti appaiono come pillole tratteggiate compatte (clicca uno step o il breadcrumb per tornare indietro).<br>"
+        "&bull; <strong>Candidati sotto:</strong> i behavior pi&ugrave; co-occorrenti nel sottoinsieme attuale. "
+        "Freccia <strong>blu</strong> = TC stabile o migliore; freccia <strong>rossa</strong> = TC peggiora.<br>"
+        "&bull; <strong>Escludi inclusi (100%):</strong> nasconde i candidati gi&agrave; presenti al 100% nel percorso senza nuove attivit&agrave;.<br>"
+        "&bull; <strong>Interazioni:</strong> clicca un candidato per avanzare, il nodo attivo per aprire il <em>Dettaglio Behavior</em>, "
+        "oppure <em>Dettaglio Step</em> per lo storico cumulativo dei KPI."
     ),
     "page3_focal_select_tooltip": "Behavior al centro",
     "page3_focal_links_label": "Legami:",

@@ -1543,12 +1543,14 @@ function renderBehaviorsTable() {
     const isChk = state.checkedBehaviorIndices.has(b.behavior_idx);
     const disableChk = limitReached && !isChk;
     const sBarW = Math.min(100, Math.max(0, Math.round(Number(b.support_pct) || 0)));
-    const zBadge =
-      b.zone === "low"
-        ? `<span class="band-val low">🟢 Veloce</span>`
-        : b.zone === "high"
-        ? `<span class="band-val high">🔴 Lento</span>`
-        : `<span class="band-val mid">🟡 Medio</span>`;
+    const showZoneBadge = !state.page1FilterCollapsed || state.behGroupByZone;
+    const zBadge = !showZoneBadge
+      ? ""
+      : b.zone === "low"
+      ? `<span class="band-val low">🟢 Veloce</span>`
+      : b.zone === "high"
+      ? `<span class="band-val high">🔴 Lento</span>`
+      : `<span class="band-val mid">🟡 Medio</span>`;
 
     const rawChips =
       Array.isArray(b.object_chips) && b.object_chips.length > 0
@@ -3869,16 +3871,6 @@ function bindHierPanZoom() {
   window.addEventListener("mouseup", () => {
     dragging = false;
   });
-  svg.addEventListener(
-    "wheel",
-    (e) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      state.hierScale = Math.min(2.2, Math.max(0.25, (state.hierScale || 1) * factor));
-      applyHierTransform();
-    },
-    { passive: false }
-  );
   document.getElementById("hier-btn-z-in")?.addEventListener("click", () => {
     state.hierScale = Math.min(2.2, (state.hierScale || 1) * 1.18);
     applyHierTransform();
