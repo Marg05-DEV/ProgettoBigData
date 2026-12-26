@@ -4,8 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ s.page_window_title | safe }}</title>
-  <link rel="stylesheet" href="/static/style.css?v=32" />
-  <link rel="stylesheet" href="/static/css/dashboard_trees.css?v=1" />
+  <link rel="stylesheet" href="/static/style.css?v=33" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Cytoscape.js + Dagre for Behavior Direct Graph -->
@@ -29,6 +28,13 @@
     window.STRINGS = {{ s | tojson }};
     const STRINGS = window.STRINGS;
   </script>
-  <script src="/static/app.js?v=32"></script>
+  <!-- Modular Frontend Controllers -->
+  <script src="/static/js/01_core_state.js?v=33"></script>
+  <script src="/static/js/02_modal_abstraction.js?v=33"></script>
+  <script src="/static/js/03_tab_behaviors_list.js?v=33"></script>
+  <script src="/static/js/04_modals_detail_compare.js?v=33"></script>
+  <script src="/static/js/05_tab_strategic_and_events.js?v=33"></script>
+  <script src="/static/js/06_dashboard_hierarchy.js?v=33"></script>
+  <script src="/static/js/07_dashboard_regression_tree.js?v=33"></script>
 </body>
 </html>
