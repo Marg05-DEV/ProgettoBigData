@@ -1,0 +1,146 @@
+<!-- =====================================================================
+     PAGINA 1 UNIFICATA: LISTA BEHAVIORS + MAPPA STRATEGICA (4 QUADRANTI)
+     ===================================================================== -->
+<section id="tab-behaviors" class="tab-view">
+  <div class="behaviors-unified-grid">
+
+    <!-- LEFT: LISTA BEHAVIORS ESTRATTI -->
+    <div class="panel-card page1-table-card">
+      <div class="card-header">
+        <div class="title-with-info">
+          <h2 class="card-title">{{ s.page2_title | safe }}</h2>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn" aria-label="{{ s.page2_info_aria }}">{{ info_icon() }}</button>
+            <span class="info-tip-popover">
+              {{ s.page2_info_tooltip | safe }}
+            </span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-sm beh-quad-group-btn" id="btn-group-by-quadrant" aria-pressed="false" title="Raggruppa la lista nei 4 quadranti della Mappa Strategica">
+            Raggruppa per quadrante
+          </button>
+          <input type="text" id="beh-search" class="input-sm" placeholder="{{ s.page2_search_placeholder }}" style="width:145px;" />
+          <button class="btn btn-accent btn-sm" id="btn-open-compare" disabled>
+            {{ s.page2_btn_compare_prefix | safe }} (<span id="compare-count">0</span>/2)
+          </button>
+        </div>
+      </div>
+
+      <div class="behaviors-table-wrapper behaviors-unified-table-wrap">
+        <table class="data-table behaviors-table" id="behaviors-table">
+          <thead>
+            <tr>
+              <th style="width:36px;text-align:center;">✓</th>
+              <th class="sortable-th" data-sort="id" style="min-width:155px;">
+                {{ s.page2_col_id | safe }} <span class="sort-arrow" data-col="id"></span>
+              </th>
+              <th class="sortable-th" data-sort="S" style="width:130px;">
+                <span class="th-label-wrap">
+                  <span>{{ s.kpi_s_symbol | safe }} <span class="sort-arrow" data-col="S">▼</span></span>
+                  <span class="info-tip-wrap info-tip-left">
+                    <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+                    <span class="info-tip-popover">{{ s.kpi_s_tooltip | safe }}</span>
+                  </span>
+                </span>
+              </th>
+              <th class="sortable-th" data-sort="TC" style="width:92px;">
+                <span class="th-label-wrap">
+                  <span>{{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="TC"></span></span>
+                  <span class="info-tip-wrap info-tip-left">
+                    <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+                    <span class="info-tip-popover">{{ s.kpi_tc_tooltip | safe }}</span>
+                  </span>
+                </span>
+              </th>
+              <th class="sortable-th" data-sort="TC_comp" style="width:92px;">
+                <span class="th-label-wrap">
+                  <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> <span class="sort-arrow" data-col="TC_comp"></span></span>
+                  <span class="info-tip-wrap info-tip-left">
+                    <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+                    <span class="info-tip-popover">{{ s.kpi_tc_comp_tooltip | safe }}</span>
+                  </span>
+                </span>
+              </th>
+              <th class="sortable-th" data-sort="improvement" style="width:155px;">
+                <span class="th-label-wrap">
+                  <span><span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }} <span class="sort-arrow" data-col="improvement"></span></span>
+                  <span class="info-tip-wrap info-tip-left">
+                    <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+                    <span class="info-tip-popover">{{ s.kpi_impact_tooltip | safe }}</span>
+                  </span>
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="behaviors-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- RIGHT: MAPPA STRATEGICA A 4 QUADRANTI (SINCRONIZZATA CON LA LISTA) -->
+    <div class="panel-card page1-strategic-card">
+      <div class="card-header">
+        <div class="title-with-info">
+          <h2 class="card-title">{{ s.page3_bubble_title | safe }}</h2>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn" aria-label="{{ s.page3_bubble_info_aria }}">{{ info_icon() }}</button>
+            <span class="info-tip-popover">{{ s.page3_bubble_info_tooltip | safe }}</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-sm" id="btn-net-compare-mode" title="Seleziona 2 pallini sulla mappa strategica per confrontarli">
+            {{ s.page2_btn_compare_prefix | safe }} (<span id="net-compare-count">0</span>/2)
+          </button>
+        </div>
+      </div>
+
+      <div id="net-compare-banner" class="net-compare-banner hidden">
+        <span><strong>Modalità Confronto attiva:</strong> clicca 2 pallini (<span id="net-compare-names">{{ s.page3_compare_none_selected | safe }}</span>).</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-xs btn-accent" id="btn-net-launch-compare" disabled>{{ s.page3_compare_btn_launch | safe }}</button>
+          <button type="button" class="btn btn-xs" id="btn-net-cancel-compare">{{ s.page3_compare_btn_cancel | safe }}</button>
+        </div>
+      </div>
+
+      <div class="visual-legend-strip strategic-single-strip" id="quadrant-filter-strip">
+        <div class="strategic-quad-btns">
+          <button type="button" class="quad-filter-btn active" data-quad="all">
+            {{ s.page3_bubble_legend_all | safe }} (<span id="qcnt-all">0</span>)
+          </button>
+          <button type="button" class="quad-filter-btn q-high" data-quad="critical_bottleneck">
+            {{ s.page3_bubble_legend_q1 | safe }} (<span id="qcnt-critical_bottleneck">0</span>)
+          </button>
+          <button type="button" class="quad-filter-btn q-low" data-quad="fast_pillar">
+            {{ s.page3_bubble_legend_q2 | safe }} (<span id="qcnt-fast_pillar">0</span>)
+          </button>
+          <button type="button" class="quad-filter-btn q-mid" data-quad="rare_anomaly">
+            {{ s.page3_bubble_legend_q4 | safe }} (<span id="qcnt-rare_anomaly">0</span>)
+          </button>
+          <button type="button" class="quad-filter-btn q-niche" data-quad="fast_niche">
+            {{ s.page3_bubble_legend_q3 | safe }} (<span id="qcnt-fast_niche">0</span>)
+          </button>
+        </div>
+        <div class="strategic-inline-kpis">
+          <span class="strat-kpi-pill hidden" id="strat-kpi-sel-tc-pill">
+            <span class="strat-kpi-lbl">TC Quadrante</span>
+            <strong id="strat-kpi-sel-tc">-</strong>
+          </span>
+          <span class="strat-kpi-pill hidden" id="strat-kpi-sel-s-pill">
+            <span class="strat-kpi-lbl">S Quadrante</span>
+            <strong id="strat-kpi-sel-s">-</strong>
+          </span>
+          <span class="strat-kpi-pill">
+            <span class="strat-kpi-lbl">Visualizzati</span>
+            <strong id="strat-kpi-count">-</strong>
+          </span>
+        </div>
+      </div>
+
+      <div class="bubble-canvas-box unified-bubble-box">
+        <canvas id="beh-quadrant-chart"></canvas>
+      </div>
+    </div>
+
+  </div>
+</section>

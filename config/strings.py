@@ -338,10 +338,31 @@ STRINGS: Dict[str, str] = {
     # =========================================================================
     "nav_tab_behaviors": "Behaviors",
     "nav_tab_dashboard": "Dashboard",
+    "dash_sub_regtree": "1. Regression Tree (TC)",
+    "dash_sub_split_profile": "2. Profilo Split (Perché)",
+    "dash_sub_cross_tree": "3. Albero Cross-Config (γ')",
+    "dash_sub_hierarchy": "4. Gerarchia di inclusione",
     "dash_sub_visual": "1. Esplorazione & Relazioni",
     "dash_sub_strategic": "2. Mappa Strategica",
-    "dash_sub_hierarchy": "3. Gerarchia di inclusione",
     "dash_sub_cross_config": "4. Analisi tra le configurazioni",
+    "dash_regtree_tooltip": (
+        "<strong>Regression Tree sul Tempo di Completamento (CART)</strong><br>"
+        "Analizza tutte le Process Execution della configurazione attiva utilizzando <strong>tutti i behavior</strong> come feature binarie (S&Igrave; presente / NO assente).<br>"
+        "&bull; <strong>Criterio di split:</strong> ogni nodo sceglie il behavior che massimizza la <em>riduzione della varianza (MSE)</em> sul TC.<br>"
+        "&bull; <strong>Radice:</strong> lascia <em>Automatica</em> per lo split globale ottimale oppure <em>Forza un behavior</em> (es. B3) per vedere come influenza il resto del processo.<br>"
+        "&bull; <strong>Collegamenti:</strong> clicca qualsiasi nodo o foglia per ispezionare <em>Customer / Prodotti</em> nella Vista 2 oppure proiettare quelle esatte PE in un'altra configurazione &gamma;' nella Vista 3."
+    ),
+    "dash_split_profile_tooltip": (
+        "<strong>Profilo Attributi dello Split (Perch&eacute; succede?)</strong><br>"
+        "Analizza le Process Execution del nodo/foglia selezionato dal Regression Tree rispetto al log completo, indipendentemente dal livello di astrazione attivo.<br>"
+        "&bull; <strong>Lift &gt; 1.0&times;:</strong> indica un valore di attributo (es. un cliente o un prodotto) sovra-rappresentato nello split rispetto alla media del log.<br>"
+        "&bull; <strong>Ponte Cross-Config:</strong> su ogni card puoi proiettare le stesse PE in una configurazione &gamma;' che espone quel livello di astrazione."
+    ),
+    "dash_cross_tree_tooltip": (
+        "<strong>Albero Cross-Configurazione (Drill-down su &gamma;')</strong><br>"
+        "Prende l'esatto sottoinsieme di Process Execution isolato da uno split del Regression Tree nella configurazione attiva e costruisce un <strong>secondo Regression Tree</strong> "
+        "utilizzando i behavior di un'altra configurazione di astrazione &gamma;' (es. pi&ugrave; fine per <em>customers</em>, <em>products</em> o <em>price_band</em>)."
+    ),
     "topbar_setting_label": "Setting",
     "modal_abs_status_active": "Attiva",
     "modal_abs_status_preview": "In anteprima",

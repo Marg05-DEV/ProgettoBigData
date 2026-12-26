@@ -9,6 +9,10 @@ from src.analytics.tab2_exploration import (
 )
 from src.analytics.tab4_inclusion_hierarchy import compute_inclusion_hierarchy
 from src.analytics.tab5_cross_config import compute_cross_config_analysis
+from src.analytics.regression_tree import (
+    compute_regression_tree,
+    compute_split_attribute_profile,
+)
 
 visual_bp = Blueprint("visual_routes", __name__)
 
@@ -103,5 +107,65 @@ def api_cross_config_analysis():
         behavior_idx=behavior_idx,
         limit=limit,
         offset=offset,
+    )
+    return jsonify(result)
+
+
+@visual_bp.route("/api/regression-tree", methods=["POST"])
+def api_regression_tree():
+    store = get_store()
+    payload = request.get_json(silent=True) or {}
+    cfg_idx = int(payload.get("cfg_idx", 0))
+    max_depth = int(payload.get("max_depth", 3))
+    min_leaf = int(payload.get("min_leaf", 30))
+    raw_forced = payload.get("forced_root_idx", None)
+    forced_root_idx = None
+    if raw_forced is not None and str(raw_forced).strip() not in ("", "auto", "None"):
+        try:
+            forced_root_idx = int(raw_forced)
+        except ValueError:
+            forced_root_idx = None
+    subset_pe_idxs = payload.get("pe_idxs", None)
+    if isinstance(subset_pe_idxs, list):
+        subset_pe_idxs = [int(x) for x in subset_pe_idxs]
+    else:
+        subset_pe_idxs = None
+    try:
+        min_var_red_pct = float(payload.get("min_var_red_pct", 5.0))
+    except (TypeError, ValueError):
+        min_var_red_pct = 5.0
+    expanded_paths = payload.get("expanded_paths", None)
+    if isinstance(expanded_paths, list):
+        expanded_paths = [str(x) for x in expanded_paths]
+    else:
+        expanded_paths = None
+
+    result = compute_regression_tree(
+        store=store,
+        cfg_idx=cfg_idx,
+        max_depth=max_depth,
+        min_leaf=min_leaf,
+        forced_root_idx=forced_root_idx,
+        subset_pe_idxs=subset_pe_idxs,
+        min_var_red_pct=min_var_red_pct,
+        expanded_paths=expanded_paths,
+    )
+    return jsonify(result)
+
+
+@visual_bp.route("/api/split-profile", methods=["POST"])
+def api_split_profile():
+    store = get_store()
+    payload = request.get_json(silent=True) or {}
+    pe_idxs = payload.get("pe_idxs", [])
+    if not isinstance(pe_idxs, list):
+        pe_idxs = []
+    sort_by = str(payload.get("sort_by", "lift")).strip().lower()
+    if sort_by not in ("lift", "count", "tc"):
+        sort_by = "lift"
+    result = compute_split_attribute_profile(
+        store=store,
+        pe_idxs=[int(x) for x in pe_idxs],
+        sort_by=sort_by,
     )
     return jsonify(result)

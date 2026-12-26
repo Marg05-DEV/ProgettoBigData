@@ -1,0 +1,222 @@
+<!-- =====================================================================
+     SEZIONE DASHBOARD (4 VISTE DEDICATE E COLLEGATE)
+     ===================================================================== -->
+<section id="tab-dashboard" class="tab-view hidden">
+  <nav class="dashboard-subnav" id="dashboard-subnav" aria-label="Viste Dashboard"></nav>
+
+  <!-- SUBVIEW 1: REGRESSION TREE SUL TC (CART) -->
+  <div id="tab-regtree" class="dashboard-subview">
+    <div class="panel-card">
+      <div class="card-header">
+        <div class="title-with-info">
+          <h2 class="card-title">{{ s.dash_sub_regtree | safe }}</h2>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn" aria-label="Info Regression Tree">{{ info_icon() }}</button>
+            <span class="info-tip-popover">{{ s.dash_regtree_tooltip | safe }}</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <label class="hier-ctrl-lbl">Radice:
+            <select id="rt-root-select" class="input-sm" style="max-width:220px;font-weight:700;">
+              <option value="auto">Automatica (miglior split TC)</option>
+            </select>
+          </label>
+          <label class="hier-ctrl-lbl">Profondità:
+            <select id="rt-depth-select" class="input-sm">
+              <option value="2">2 livelli</option>
+              <option value="3" selected>3 livelli</option>
+              <option value="4">4 livelli</option>
+            </select>
+          </label>
+          <label class="hier-ctrl-lbl" title="Pre-pruning: taglia gli split che riducono la varianza del nodo meno di questa soglia">Guadagno min:
+            <select id="rt-minvar-select" class="input-sm">
+              <option value="0">0% (tutti)</option>
+              <option value="3">3% var</option>
+              <option value="5" selected>5% var</option>
+              <option value="10">10% var</option>
+              <option value="15">15% var</option>
+            </select>
+          </label>
+          <label class="hier-ctrl-lbl">Min PE/foglia:
+            <select id="rt-minleaf-select" class="input-sm">
+              <option value="20">20 PE</option>
+              <option value="40" selected>40 PE</option>
+              <option value="60">60 PE</option>
+              <option value="100">100 PE</option>
+            </select>
+          </label>
+          <span id="rt-r2-badge" class="rt-r2-badge">R²: —</span>
+        </div>
+      </div>
+
+      <div class="visual-legend-strip rt-legend-strip">
+        <div class="rt-leg-items">
+          <span><span class="rt-leg-dot fast"></span>Foglia Veloce</span>
+          <span><span class="rt-leg-dot mid"></span>Foglia Media</span>
+          <span><span class="rt-leg-dot slow"></span>Foglia Critica / Lenta</span>
+          <span class="muted-text">Ramo sinistro: <strong>SÌ (presente)</strong> · Ramo destro: <strong>NO (assente)</strong></span>
+        </div>
+        <span class="muted-text" style="font-size:11.5px;">Clicca un nodo o foglia per selezionare lo split</span>
+      </div>
+
+      <div class="rt-canvas-box">
+        <svg id="rt-main-svg" class="rt-svg-canvas">
+          <g id="rt-main-vp"></g>
+        </svg>
+        <div class="hier-zoom-ctrls">
+          <button type="button" class="btn btn-xs" id="rt-btn-zi" title="Zoom avanti">+</button>
+          <button type="button" class="btn btn-xs" id="rt-btn-zo" title="Zoom indietro">−</button>
+          <button type="button" class="btn btn-xs btn-primary" id="rt-btn-zr">Ricentra</button>
+        </div>
+      </div>
+
+      <!-- Contextual action bar for selected node/leaf -->
+      <div class="rt-selected-bar" id="rt-selected-bar"></div>
+    </div>
+  </div>
+
+  <!-- SUBVIEW 2: PROFILO SPLIT (PERCHÉ SUCCEDE? CUSTOMER / PRODOTTI / ATTRIBUTI) -->
+  <div id="tab-split-profile" class="dashboard-subview hidden">
+    <div class="panel-card">
+      <div class="card-header">
+        <div class="title-with-info">
+          <h2 class="card-title">{{ s.dash_sub_split_profile | safe }}</h2>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn" aria-label="Info Profilo Split">{{ info_icon() }}</button>
+            <span class="info-tip-popover">{{ s.dash_split_profile_tooltip | safe }}</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <label class="hier-ctrl-lbl">Split selezionato:
+            <select id="sp-node-select" class="input-sm" style="max-width:290px;font-weight:700;"></select>
+          </label>
+          <label class="hier-ctrl-lbl">Ordina valori per:
+            <select id="sp-sort-select" class="input-sm">
+              <option value="lift" selected>Lift (sovra-rappresentazione)</option>
+              <option value="count">Frequenza (PE nello split)</option>
+              <option value="tc">TC medio più alto</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-xs btn-primary" id="sp-btn-to-cross">Proietta queste PE su γ' →</button>
+        </div>
+      </div>
+
+      <div class="sp-summary-strip" id="sp-summary-strip"></div>
+      <div class="sp-cards-grid" id="sp-cards-grid"></div>
+    </div>
+  </div>
+
+  <!-- SUBVIEW 3: ALBERO CROSS-CONFIGURAZIONE (DRILL-DOWN SU γ') -->
+  <div id="tab-cross-tree" class="dashboard-subview hidden">
+    <div class="panel-card">
+      <div class="card-header">
+        <div class="title-with-info">
+          <h2 class="card-title">{{ s.dash_sub_cross_tree | safe }}</h2>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn" aria-label="Info Albero Cross-Config">{{ info_icon() }}</button>
+            <span class="info-tip-popover">{{ s.dash_cross_tree_tooltip | safe }}</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <label class="hier-ctrl-lbl">Split di partenza:
+            <select id="ct-node-select" class="input-sm" style="max-width:240px;font-weight:700;"></select>
+          </label>
+          <label class="hier-ctrl-lbl">Proietta su γ':
+            <select id="ct-target-cfg-select" class="input-sm" style="max-width:260px;font-weight:700;"></select>
+          </label>
+          <label class="hier-ctrl-lbl">Profondità:
+            <select id="ct-depth-select" class="input-sm">
+              <option value="2" selected>2 livelli</option>
+              <option value="3">3 livelli</option>
+            </select>
+          </label>
+          <span id="ct-r2-badge" class="rt-r2-badge">R² locale: —</span>
+        </div>
+      </div>
+
+      <div class="sp-summary-strip" id="ct-context-strip"></div>
+
+      <div class="rt-canvas-box">
+        <svg id="ct-main-svg" class="rt-svg-canvas">
+          <g id="ct-main-vp"></g>
+        </svg>
+        <div class="hier-zoom-ctrls">
+          <button type="button" class="btn btn-xs" id="ct-btn-zi" title="Zoom avanti">+</button>
+          <button type="button" class="btn btn-xs" id="ct-btn-zo" title="Zoom indietro">−</button>
+          <button type="button" class="btn btn-xs btn-primary" id="ct-btn-zr">Ricentra</button>
+        </div>
+        <div id="ct-empty-msg" class="dash-placeholder-body hidden"></div>
+      </div>
+
+      <!-- Contextual action bar for selected Cross-Config node/leaf -->
+      <div class="rt-selected-bar" id="ct-selected-bar"></div>
+    </div>
+  </div>
+
+  <!-- SUBVIEW 4: GERARCHIA DI INCLUSIONE (VISTA CLESSIDRA) -->
+  <div id="tab-hierarchy" class="dashboard-subview hidden">
+    <div class="panel-card">
+      <div class="card-header">
+        <div class="title-with-info">
+          <h2 class="card-title">{{ s.dash_sub_hierarchy | safe }}</h2>
+          <span class="info-tip-wrap">
+            <button type="button" class="info-btn" aria-label="Info Gerarchia di inclusione">{{ info_icon() }}</button>
+            <span class="info-tip-popover">{{ s.dash_hierarchy_tooltip | safe }}</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <div class="hier-pill-group" id="hier-depth-filter" role="group" aria-label="Profondità gerarchia">
+            <button type="button" class="hier-pill-btn active" data-depth="1">{{ s.dash_hierarchy_depth_1 | safe }}</button>
+            <button type="button" class="hier-pill-btn" data-depth="all">{{ s.dash_hierarchy_depth_all | safe }}</button>
+          </div>
+          <label class="hier-ctrl-lbl">Supporto min:
+            <input type="number" id="hier-min-support" class="input-sm" min="0" value="0" style="width:72px;" />
+          </label>
+          <select id="hier-rel-filter" class="input-sm">
+            <option value="all">Tutte le inclusioni</option>
+            <option value="structural">Solo strutturali (embedding)</option>
+            <option value="empirical">Solo empiriche</option>
+          </select>
+        </div>
+      </div>
+      <div class="visual-legend-strip hier-legend-strip">
+        <span class="hier-leg-item"><span class="hier-line-swatch solid"></span> Inclusione strutturale (embedding)</span>
+        <span class="hier-leg-item"><span class="hier-line-swatch dashed"></span> Inclusione solo empirica (PE(A) ⊆ PE(B))</span>
+        <span class="hier-leg-item"><span class="hier-node-swatch equiv"></span> Equivalenti (A ⇔ B)</span>
+        <span id="hier-stats-badge" class="hier-stats-badge"></span>
+      </div>
+      <div class="hierarchy-canvas-box hier-split-layout" id="hier-split-layout">
+        <aside class="hier-sidebar">
+          <div class="hier-sb-search-wrap">
+            <input type="text" id="hier-search-id" class="input-sm hier-sb-search" placeholder="Cerca ID (es. B10)..." />
+          </div>
+          <div class="hier-sb-tabs" id="hier-sb-tabs">
+            <button type="button" class="hier-sb-tab active" data-mode="roots">{{ s.dash_hierarchy_tab_roots | safe }}</button>
+            <button type="button" class="hier-sb-tab" data-mode="all">{{ s.dash_hierarchy_tab_all | safe }}</button>
+          </div>
+          <div class="hier-sb-list" id="hier-sb-list"></div>
+        </aside>
+        <div class="hier-canvas-area">
+          <div class="hier-focus-banner" id="hier-focus-banner"></div>
+          <svg id="hier-hourglass-svg" class="hier-hourglass-svg">
+            <defs>
+              <marker id="hier-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0,1 L9,5 L0,9 z" fill="#2563eb"></path>
+              </marker>
+              <marker id="hier-arr-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0,1 L9,5 L0,9 z" fill="#ea580c"></path>
+              </marker>
+            </defs>
+            <g id="hier-viewport"></g>
+          </svg>
+          <div class="hier-zoom-ctrls">
+            <button type="button" class="btn btn-xs" id="hier-btn-z-in" title="Zoom avanti">+</button>
+            <button type="button" class="btn btn-xs" id="hier-btn-z-out" title="Zoom indietro">−</button>
+            <button type="button" class="btn btn-xs btn-primary" id="hier-btn-z-reset">Ricentra</button>
+          </div>
+          <div id="hierarchy-empty-msg" class="dash-placeholder-body hidden">{{ s.dash_hierarchy_empty | safe }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

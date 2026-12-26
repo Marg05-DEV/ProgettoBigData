@@ -1,0 +1,176 @@
+<!-- =====================================================================
+     POP-UP MODAL 1: SINGLE BEHAVIOR GRAPH (UML Class Style) & KPIs
+     ===================================================================== -->
+<div class="modal-overlay hidden" id="behavior-popup-modal">
+  <div class="modal-dialog modal-behavior-xl">
+    <div class="modal-header">
+      <div class="insp-header-left-row">
+        <span class="info-tip-wrap">
+          <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_beh_info_aria }}">{{ info_icon() }}</button>
+          <span class="info-tip-popover">{{ s.modal_beh_info_tooltip | safe }}</span>
+        </span>
+        <span class="beh-id-badge" id="insp-badge-id" style="background:#3b82f6;font-size:14px;padding:3px 10px;">B1</span>
+        <span class="cfg-hover-wrap" id="insp-cfg-hover-wrap">
+          <button type="button" class="cfg-pill-trigger" id="insp-cfg-pill">
+            <span id="insp-cfg-pill-text">Config γ #0</span> {{ info_icon() }}
+          </button>
+          <div class="cfg-tree-popover" id="insp-cfg-tree-popover"></div>
+        </span>
+        <div id="insp-cfg-object-chips" class="insp-cfg-chips insp-cfg-chips-inline"></div>
+        <div id="insp-equiv-links" class="insp-equiv-links hidden"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button type="button" class="btn btn-xs btn-primary" id="insp-btn-open-regtree" title="Apri il Regression Tree forzando questo behavior come radice">Analizza nel Regression Tree →</button>
+        <button class="btn-close" id="btn-close-beh-popup" title="{{ s.modal_beh_btn_close_tooltip }}">✕</button>
+      </div>
+    </div>
+
+    <div class="modal-scroll-body">
+      <div class="insp-kpi-bar">
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">
+            {{ s.kpi_s_symbol | safe }}
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+              <span class="info-tip-popover">{{ s.modal_beh_kpi_s_tooltip | safe }}</span>
+            </span>
+          </span>
+          <strong class="insp-kpi-val" id="insp-val-s">-</strong>
+        </div>
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">
+            {{ s.kpi_tc_symbol | safe }}
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+              <span class="info-tip-popover">{{ s.modal_beh_kpi_tc_tooltip_prefix | safe }} <span class="b-ref">B1</span>.</span>
+            </span>
+          </span>
+          <strong class="insp-kpi-val" id="insp-val-tc">-</strong>
+        </div>
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">
+            <span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span>
+            <span class="info-tip-wrap">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+              <span class="info-tip-popover">{{ s.modal_beh_kpi_tc_comp_tooltip_prefix | safe }} <span class="b-ref">B1</span>).</span>
+            </span>
+          </span>
+          <strong class="insp-kpi-val" id="insp-val-tc-comp">-</strong>
+        </div>
+        <div class="insp-kpi-item">
+          <span class="insp-kpi-lbl">
+            <span class="kpi-overline">{{ s.kpi_tc_symbol | safe }}</span> &minus; {{ s.kpi_tc_symbol | safe }}
+            <span class="info-tip-wrap info-tip-left">
+              <button type="button" class="info-btn info-btn-sm" tabindex="-1">{{ info_icon() }}</button>
+              <span class="info-tip-popover">{{ s.modal_beh_kpi_impact_tooltip | safe }}</span>
+            </span>
+          </span>
+          <strong class="insp-kpi-val" id="insp-val-imp">-</strong>
+        </div>
+      </div>
+
+      <div class="dag-canvas-box" style="height: 365px;">
+        <div id="insp-cy" class="cy-canvas"></div>
+      </div>
+
+      <div class="insp-narrative-box" id="insp-steps-explanation"></div>
+      <div class="insp-inclusions-box" id="insp-inclusions-box"></div>
+    </div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     POP-UP MODAL 2: SIDE-BY-SIDE COMPARISON OF 2 BEHAVIORS (2x2 MATRIX)
+     ===================================================================== -->
+<div class="modal-overlay hidden" id="compare-popup-modal">
+  <div class="modal-dialog modal-compare-xl">
+    <div class="modal-header">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <h3 style="font-size:15.5px;font-weight:800;">{{ s.modal_cmp_title | safe }}</h3>
+        <span class="info-tip-wrap">
+          <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_cmp_info_aria }}">{{ info_icon() }}</button>
+          <span class="info-tip-popover">{{ s.modal_cmp_info_tooltip | safe }}</span>
+        </span>
+      </div>
+      <button class="btn-close" id="btn-close-compare-modal" title="Chiudi confronto">✕</button>
+    </div>
+    <div class="modal-scroll-body">
+      <div class="compare-matrix-section" id="compare-matrix-section"></div>
+      <div class="compare-grid compare-grid-2col" id="compare-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     POP-UP MODAL 3: ABSTRACTION TREE EXPLORER (GAMMA)
+     ===================================================================== -->
+<div class="modal-overlay hidden" id="abstraction-modal">
+  <div class="modal-dialog modal-abstraction-xl">
+    <div class="modal-header">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <h3 style="font-size:15.5px;font-weight:800;">{{ s.modal_abs_title | safe }}</h3>
+        <span class="info-tip-wrap">
+          <button type="button" class="info-btn info-btn-dark" aria-label="{{ s.modal_abs_info_aria }}">{{ info_icon() }}</button>
+          <span class="info-tip-popover">{{ s.modal_abs_info_tooltip | safe }}</span>
+        </span>
+      </div>
+      <button class="btn-close" id="btn-close-abstraction-modal" title="Chiudi">✕</button>
+    </div>
+    <div class="modal-body abstraction-modal-body">
+      <div class="abstraction-legend-strip">
+        <span class="abs-leg-title">{{ s.modal_abs_legend_label | safe }}</span>
+        <span class="abs-leg-item"><span class="abs-leg-swatch swatch-active"></span> {{ s.modal_abs_legend_active | safe }}</span>
+        <span class="abs-leg-item"><span class="abs-leg-swatch swatch-valid"></span> {{ s.modal_abs_legend_valid | safe }}</span>
+        <span class="abs-leg-item"><span class="abs-leg-swatch swatch-cascade">⇄</span> {{ s.modal_abs_legend_cascade | safe }}</span>
+        <span class="abs-leg-item"><span class="abs-leg-swatch swatch-zero">0 Beh</span> {{ s.modal_abs_legend_zero_beh | safe }}</span>
+        <span class="abs-leg-item"><span class="abs-leg-swatch swatch-unmined">Lv.x</span> {{ s.modal_abs_legend_unmined | safe }}</span>
+      </div>
+      <div class="abstraction-tree-container" id="abstraction-tree-container"></div>
+      <div class="abstraction-selected-summary" id="abstraction-selected-summary"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL FOR DATA SOURCE SELECTION -->
+<div class="modal-overlay hidden" id="loader-modal">
+  <div class="modal-dialog modal-loader-lg">
+    <div class="modal-header">
+      <h3>{{ s.modal_loader_title | safe }}</h3>
+      <button class="btn-close" id="btn-close-modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="dataset-info-chips" id="dataset-info-chips"></div>
+      <hr class="modal-divider" />
+      <div class="modal-section">
+        <h4>{{ s.modal_loader_sec1_title | safe }}</h4>
+        <div class="folder-input-row">
+          <input type="text" id="input-folder-path" class="input-full" />
+          <button class="btn btn-primary" id="btn-load-folder">{{ s.modal_loader_btn_load | safe }}</button>
+        </div>
+      </div>
+      <hr class="modal-divider" />
+      <div class="modal-section">
+        <h4>{{ s.modal_loader_sec2_title | safe }}</h4>
+        <input type="file" id="input-upload-files" multiple accept=".pkl,.csv,.sqlite,.db" />
+        <button class="btn btn-accent" id="btn-upload-files" style="margin-top:8px;">{{ s.modal_loader_btn_upload | safe }}</button>
+      </div>
+      <div id="loader-status-msg" class="status-msg"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Floating Hover Card for Full UML Preview -->
+<div id="beh-uml-hover-card" class="beh-uml-hover-card hidden" aria-hidden="true">
+  <div class="beh-uml-hover-head">
+    <div class="beh-uml-hover-title-wrap">
+      <span class="beh-id-badge beh-id-badge-light" id="hover-uml-id">B1</span>
+      <span class="beh-uml-hover-flow" id="hover-uml-flow"></span>
+    </div>
+  </div>
+  <div class="beh-uml-hover-body">
+    <div id="hover-uml-cy" class="beh-uml-hover-cy"></div>
+  </div>
+  <div class="beh-uml-hover-foot">
+    <span class="beh-uml-hover-hint">{{ s.page2_hover_uml_footer_right | safe }}</span>
+  </div>
+</div>

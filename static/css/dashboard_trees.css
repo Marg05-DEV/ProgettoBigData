@@ -1,0 +1,316 @@
+/* ============================================================================
+   MODULAR CSS: Scheda 1 Unificata (Lista + Mappa Strategica) &
+   Dashboard Regression Tree / Profilo Split / Albero Cross-Config
+   ============================================================================ */
+
+/* --- SCHEDA 1 UNIFICATA: LISTA BEHAVIORS + MAPPA STRATEGICA --- */
+.behaviors-unified-grid {
+  display: grid;
+  grid-template-columns: minmax(520px, 1.15fr) minmax(440px, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.behaviors-unified-table-wrap {
+  max-height: calc(100vh - 185px);
+  min-height: 520px;
+  overflow-y: auto;
+}
+.page1-strategic-card {
+  display: flex;
+  flex-direction: column;
+}
+.unified-bubble-box {
+  flex: 1;
+  min-height: 460px;
+  height: calc(100vh - 265px);
+}
+@media (max-width: 1200px) {
+  .behaviors-unified-grid {
+    grid-template-columns: 1fr;
+  }
+  .unified-bubble-box {
+    height: 460px;
+  }
+}
+
+/* Pulsante toggle Raggruppa per quadrante + intestazioni 4 quadranti in tabella */
+.beh-quad-group-btn {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-weight: 700;
+  transition: all 0.14s ease;
+}
+.beh-quad-group-btn:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.beh-quad-group-btn.active {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.beh-group-quad-critical_bottleneck td {
+  background: #fef2f2 !important;
+  color: #b91c1c;
+  border-top: 2px solid #fca5a5;
+}
+.beh-group-quad-fast_pillar td {
+  background: #f0fdf4 !important;
+  color: #15803d;
+  border-top: 2px solid #86efac;
+}
+.beh-group-quad-rare_anomaly td {
+  background: #fffbeb !important;
+  color: #b45309;
+  border-top: 2px solid #fcd34d;
+}
+.beh-group-quad-fast_niche td {
+  background: #eff6ff !important;
+  color: #1d4ed8;
+  border-top: 2px solid #93c5fd;
+}
+
+/* --- REGRESSION TREE & CROSS-CONFIG TREE CANVAS --- */
+.rt-r2-badge {
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rt-legend-strip {
+  justify-content: space-between;
+}
+.rt-leg-items {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.rt-leg-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.rt-leg-dot.fast { background: #dcfce7; border: 1.5px solid #16a34a; }
+.rt-leg-dot.mid { background: #fef3c7; border: 1.5px solid #d97706; }
+.rt-leg-dot.slow { background: #fee2e2; border: 1.5px solid #dc2626; }
+
+.rt-canvas-box {
+  position: relative;
+  height: calc(100vh - 305px);
+  min-height: 470px;
+  background: radial-gradient(circle at 1px 1px, #e2e8f0 1px, transparent 0);
+  background-size: 22px 22px;
+  border-top: 1px solid #e2e8f0;
+  overflow: hidden;
+}
+.rt-svg-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  user-select: none;
+}
+.rt-svg-canvas:active {
+  cursor: grabbing;
+}
+.rt-node {
+  cursor: pointer;
+}
+.rt-node rect.rt-bg {
+  transition: filter 0.14s ease;
+}
+.rt-node:hover rect.rt-bg {
+  filter: drop-shadow(0 5px 12px rgba(15, 23, 42, 0.18));
+}
+
+/* Contextual Selected Split Bar under Regression Tree */
+.rt-selected-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 11px 16px;
+  background: #f8fafc;
+  border-top: 1.5px solid #cbd5e1;
+}
+.rt-sel-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rt-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid;
+}
+.rt-rule-chip.yes { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
+.rt-rule-chip.no { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+.rt-sel-kpis {
+  font-size: 12.5px;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+.rt-sel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* --- VISTA 2: PROFILO SPLIT (PERCHÉ SUCCEDE? ATTRIBUTI & LIFT) --- */
+.sp-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 12.5px;
+}
+.sp-kpi-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.sp-kpi-pill {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.sp-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+  padding: 14px 16px 18px;
+  max-height: calc(100vh - 280px);
+  overflow-y: auto;
+}
+.sp-attr-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.sp-attr-head {
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sp-attr-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.sp-attr-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+.sp-val-row {
+  padding: 7px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.sp-val-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.sp-val-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-lift-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sp-lift-high { background: #fee2e2; color: #b91c1c; }
+.sp-lift-med { background: #ffedd5; color: #c2410c; }
+.sp-lift-norm { background: #f1f5f9; color: #475569; }
+.sp-bar-track {
+  height: 7px;
+  background: #f1f5f9;
+  border-radius: 99px;
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.sp-bar-fill {
+  height: 100%;
+  background: #2563eb;
+  border-radius: 99px;
+}
+.sp-bar-log-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.5px;
+  background: #0f172a;
+}
+.sp-val-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.sp-attr-foot {
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #64748b;
+}

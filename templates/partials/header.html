@@ -1,0 +1,47 @@
+<!-- TOP HEADER BAR -->
+<header class="topbar">
+  <div class="brand-group">
+    <div class="brand-logo">{{ s.brand_logo_short | safe }}</div>
+    <div>
+      <h1 class="brand-title">{{ s.brand_title | safe }}</h1>
+    </div>
+  </div>
+
+  <!-- HORIZONTAL TABS (2 main views: Behaviors & Dashboard) -->
+  <nav class="main-tabs-nav">
+    <button class="main-tab-btn active" data-tab="tab-behaviors">
+      {{ s.nav_tab_behaviors | safe }}
+    </button>
+    <button class="main-tab-btn" data-tab="tab-dashboard">
+      {{ s.nav_tab_dashboard | safe }}
+    </button>
+  </nav>
+
+  <div class="global-controls">
+    <button type="button" class="btn-cfg-unified" id="btn-open-abstraction-modal" title="{{ s.topbar_cfg_btn_tooltip }}">
+      <span class="topbar-cfg-text" id="topbar-cfg-label">γ #0 (...)</span>
+      <span id="topbar-cfg-chips" class="topbar-cfg-chips"></span>
+    </button>
+
+    <div class="settings-menu-wrap" id="settings-menu-wrap">
+      <button type="button" class="btn-settings-trigger" id="btn-toggle-settings" aria-expanded="false" aria-haspopup="true" title="{{ s.topbar_setting_label }}">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>{{ s.topbar_setting_label | safe }}</span>
+      </button>
+      <div class="settings-popover hidden" id="settings-popover">
+        <div class="settings-row">
+          <label for="select-unit-fmt">{{ s.topbar_unit_label | safe }}</label>
+          <select id="select-unit-fmt" class="settings-select">
+            <option value="pretty">{{ s.topbar_unit_pretty | safe }}</option>
+            <option value="raw">{{ s.topbar_unit_raw | safe }}</option>
+          </select>
+        </div>
+        <div class="settings-divider"></div>
+        <button type="button" class="settings-data-btn" id="btn-open-loader">{{ s.topbar_data_btn | safe }}</button>
+      </div>
+    </div>
+  </div>
+</header>
